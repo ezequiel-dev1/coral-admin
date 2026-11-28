@@ -16,9 +16,11 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { CurrencyInput } from "@/components/ui/currency-input";
-import { Plus, Pencil, Trash2, ImageOff, ImagePlus, Carrot, ClipboardPaste, UploadCloud, CloudOff, CircleCheck, TriangleAlert, Ellipsis } from "lucide-react";
+import { Plus, Pencil, Trash2, ImageOff, ImagePlus, Carrot, ClipboardPaste, UploadCloud, CloudOff, CircleCheck, TriangleAlert, Ellipsis, Printer } from "lucide-react";
+import { PrintableMenu } from "./PrintableMenu";
 import { authedFetch } from "../lib/apiFetch";
 import { APP_ENV } from "../lib/tables";
+import { UBER_FEATURES_ENABLED } from "../lib/features";
 import { formatPlatformPrice, PLATFORM_MARKUP_PERCENT } from "../lib/pricing";
 import { uberFingerprint } from "../lib/uber-eats-menu";
 import {
@@ -161,7 +163,7 @@ export function MenuItemsPage() {
   const [fullImageUrl, setFullImageUrl] = useState("");
 
   // Uber Eats menu sync (sandbox/UAT only, admins only)
-  const showUber = isAdmin && APP_ENV !== "production";
+  const showUber = UBER_FEATURES_ENABLED && isAdmin && APP_ENV !== "production";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [uberStoreId, setUberStoreId] = useState(() =>
     typeof window === "undefined" ? "" : localStorage.getItem("coral.uberStoreId") ?? ""
@@ -221,6 +223,8 @@ export function MenuItemsPage() {
       setLoading(false);
     }
   }
+
+  const [showPrintMenu, setShowPrintMenu] = useState(false);
 
   function openCreate() {
     setEditingItem(null);
@@ -538,7 +542,7 @@ export function MenuItemsPage() {
       },
       { accessorKey: "name", header: t("menuItems.name"), size: 180 },
       { accessorKey: "englishName", header: t("menuItems.englishName"), size: 180 },
-      { accessorKey: "category", header: t("menuItems.category"), size: 150 },
+      { accessorKey: "category", header: t("menuItems.category"), size: 150, meta: { filterVariant: "checkbox" } },
       { accessorKey: "description", header: t("menuItems.description"), size: 280 },
       { accessorKey: "englishDescription", header: t("menuItems.englishDescription"), size: 280 },
       {
@@ -559,6 +563,7 @@ export function MenuItemsPage() {
         accessorKey: "available",
         header: t("menuItems.available"),
         size: 120,
+        meta: { filterVariant: "checkbox", filterLabel: (v: string) => t(v === "true" ? "menuItems.availableYes" : "menuItems.availableNo") },
         cell: ({ row }) => {
           if (!row.original.available) {
             return <Badge variant="outline">{t("menuItems.availableNo")}</Badge>;
@@ -580,6 +585,7 @@ export function MenuItemsPage() {
               id: "uberStatus",
               header: "Uber",
               size: 130,
+              meta: { filterVariant: "checkbox" },
               // Text value so the column can be sorted and filtered ("Out of date").
               accessorFn: (row) => t(`menuItems.uberStatus_${uberStatusOf(row, ingredients)}`),
               cell: ({ row }) => {
@@ -745,6 +751,16 @@ export function MenuItemsPage() {
               </Button>
             </>
           )}
+          <Button
+            variant="outline"
+            size="icon"
+            onClick={() => setShowPrintMenu(true)}
+            disabled={loading}
+            aria-label={t("menuItems.printMenu")}
+            title={t("menuItems.printMenu")}
+          >
+            <Printer />
+          </Button>
           {isAdmin && (
             <Button onClick={openCreate}>
               <Plus data-icon="inline-start" />
@@ -944,6 +960,10 @@ export function MenuItemsPage() {
                 </Button>
               </>
             )}
+            <Button variant="outline" disabled={loading} onClick={() => { setMobileToolbarOpen(false); setShowPrintMenu(true); }}>
+              <Printer data-icon="inline-start" />
+              {t("menuItems.printMenu")}
+            </Button>
             {isAdmin && (
               <Button onClick={() => { setMobileToolbarOpen(false); openCreate(); }}>
                 <Plus data-icon="inline-start" />
@@ -953,6 +973,9 @@ export function MenuItemsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Loads its own live menu data, so the print never uses this page's possibly stale list. */}
+      {showPrintMenu && <PrintableMenu onClose={() => setShowPrintMenu(false)} />}
 
       {/* Create / Edit Dialog */}
       <Dialog open={showModal} onOpenChange={setShowModal}>

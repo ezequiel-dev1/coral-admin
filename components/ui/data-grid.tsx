@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import {
   useReactTable,
   getCoreRowModel,
@@ -12,8 +13,110 @@ import {
   SortingState,
   ColumnFiltersState,
   ColumnSizingState,
+  Column,
+  RowData,
+  FilterFn,
 } from "@tanstack/react-table";
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { useTranslation } from "@/app/i18n/LanguageProvider";
+
+declare module "@tanstack/react-table" {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  interface ColumnMeta<TData extends RowData, TValue> {
+    /** "checkbox" replaces the header text filter with a list of the column's distinct values. */
+    filterVariant?: "checkbox";
+    /** Display label for a distinct value (the value is String(cellValue)). Defaults to the value itself. */
+    filterLabel?: (value: string) => string;
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const checkboxFilterFn: FilterFn<any> = (row, columnId, selected: string[]) =>
+  !selected?.length || selected.includes(String(row.getValue(columnId) ?? ""));
+checkboxFilterFn.autoRemove = (val: unknown) => !Array.isArray(val) || val.length === 0;
+
+function CheckboxFilter<T>({ column, rows }: { column: Column<T, unknown>; rows: T[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState({ top: 0, left: 0 });
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const selected = (column.getFilterValue() as string[] | undefined) ?? [];
+  const labelOf = column.columnDef.meta?.filterLabel ?? ((v: string) => v);
+
+  const options = useMemo(() => {
+    const values = new Set<string>();
+    for (const r of rows) values.add(String((r as Record<string, unknown>)[column.id] ?? ""));
+    return [...values].filter((v) => v !== "").map((value) => ({ value, label: labelOf(value) })).sort((a, b) => a.label.localeCompare(b.label));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows, column.id, t]);
+
+  useLayoutEffect(() => {
+    if (!open || !buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    setPos({ top: rect.bottom + 2, left: Math.min(rect.left, window.innerWidth - 230) });
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (!menuRef.current?.contains(target) && !buttonRef.current?.contains(target)) setOpen(false);
+    };
+    const close = () => setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("resize", close);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("resize", close);
+    };
+  }, [open]);
+
+  function toggle(value: string) {
+    const next = selected.includes(value) ? selected.filter((v) => v !== value) : [...selected, value];
+    column.setFilterValue(next.length ? next : undefined);
+  }
+
+  return (
+    <>
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="h-5 w-full rounded border border-[var(--line)] bg-[var(--input-bg)] text-[var(--ink)] px-1.5 text-[11px] font-normal text-left truncate cursor-pointer"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+      >
+        {selected.length === 0 ? t("grid.all") : t("grid.selected", { count: String(selected.length) })}
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="fixed z-50 max-h-64 w-56 overflow-auto rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] p-1 shadow-lg text-[13px] font-normal"
+            style={{ top: pos.top, left: pos.left }}
+          >
+            {options.map((o) => (
+              <label key={o.value} className="flex items-center gap-2 rounded px-2 py-1 cursor-pointer hover:bg-[var(--row-hover)]">
+                <input type="checkbox" checked={selected.includes(o.value)} onChange={() => toggle(o.value)} />
+                <span className="truncate">{o.label}</span>
+              </label>
+            ))}
+            {selected.length > 0 && (
+              <button
+                type="button"
+                onClick={() => column.setFilterValue(undefined)}
+                className="mt-1 w-full rounded border-t border-[var(--line)] px-2 py-1 text-left text-xs text-[var(--text-muted)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                {t("grid.clear")}
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
 
 type FooterSummaryFn<T> = (rows: T[]) => React.ReactNode;
 
@@ -39,6 +142,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
   footerSummary,
   storageKey,
 }: CoralDataGridProps<T>) {
+  const { t } = useTranslation();
   const [sorting, setSorting] = useState<SortingState>(defaultSorting);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -78,9 +182,17 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
     }
   }, [columnSizing, sizingKey, sizingLoaded]);
 
+  const gridColumns = useMemo(
+    () =>
+      columns.map((c) =>
+        c.meta?.filterVariant === "checkbox" ? ({ ...c, filterFn: checkboxFilterFn } as ColumnDef<T, unknown>) : c
+      ),
+    [columns]
+  );
+
   const table = useReactTable({
     data,
-    columns,
+    columns: gridColumns,
     state: { sorting, globalFilter, columnFilters, columnSizing },
     onColumnSizingChange: setColumnSizing,
     columnResizeMode: "onChange",
@@ -107,7 +219,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
           type="text"
           value={globalFilter}
           onChange={(e) => setGlobalFilter(e.target.value)}
-          placeholder="Search..."
+          placeholder={t("grid.search")}
           className="h-8 w-full max-w-sm rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
       </div>
@@ -115,7 +227,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
       {/* Table */}
       <div className="flex-1 overflow-auto">
         {loading ? (
-          <p className="p-8 text-center text-sm text-[var(--text-muted)]">Loading...</p>
+          <p className="p-8 text-center text-sm text-[var(--text-muted)]">{t("grid.loading")}</p>
         ) : (
           <table
             className="text-[13px] border-collapse"
@@ -132,25 +244,34 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
                     >
                       {header.isPlaceholder ? null : (
                         <div className="flex flex-col gap-1">
-                          <button
-                            className="inline-flex items-center gap-1 bg-transparent border-none cursor-pointer hover:text-[#3D4F9B]"
-                            onClick={header.column.getToggleSortingHandler()}
-                          >
-                            {flexRender(header.column.columnDef.header, header.getContext())}
-                            {header.column.getIsSorted() === "asc" ? (
-                              <ArrowUp size={12} />
-                            ) : header.column.getIsSorted() === "desc" ? (
-                              <ArrowDown size={12} />
-                            ) : (
-                              <ArrowUpDown size={12} className="opacity-30" />
-                            )}
-                          </button>
-                          {header.column.getCanFilter() && (
+                          {header.column.getCanSort() ? (
+                            <button
+                              className="inline-flex items-center gap-1 bg-transparent border-none cursor-pointer hover:text-[#3D4F9B]"
+                              onClick={header.column.getToggleSortingHandler()}
+                            >
+                              {flexRender(header.column.columnDef.header, header.getContext())}
+                              {header.column.getIsSorted() === "asc" ? (
+                                <ArrowUp size={12} />
+                              ) : header.column.getIsSorted() === "desc" ? (
+                                <ArrowDown size={12} />
+                              ) : (
+                                <ArrowUpDown size={12} className="opacity-30" />
+                              )}
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1">
+                              {flexRender(header.column.columnDef.header, header.getContext())}
+                            </span>
+                          )}
+                          {header.column.getCanFilter() && header.column.columnDef.meta?.filterVariant === "checkbox" && (
+                            <CheckboxFilter column={header.column} rows={data} />
+                          )}
+                          {header.column.getCanFilter() && header.column.columnDef.meta?.filterVariant !== "checkbox" && (
                             <input
                               type="text"
                               value={(header.column.getFilterValue() as string) ?? ""}
                               onChange={(e) => header.column.setFilterValue(e.target.value)}
-                              placeholder="Filter..."
+                              placeholder={t("grid.filter")}
                               className="h-5 w-full rounded border border-[var(--line)] bg-[var(--input-bg)] text-[var(--ink)] px-1.5 text-[11px] font-normal outline-none focus:border-[#3D4F9B]"
                             />
                           )}
@@ -160,7 +281,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
                         <div
                           role="separator"
                           aria-orientation="vertical"
-                          aria-label="Resize column"
+                          aria-label={t("grid.resizeColumn")}
                           onMouseDown={header.getResizeHandler()}
                           onTouchStart={header.getResizeHandler()}
                           onDoubleClick={() => header.column.resetSize()}
@@ -200,7 +321,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
         </div>
         <div className="flex items-center gap-3">
           <span className="text-[var(--text-muted)]">
-            {table.getFilteredRowModel().rows.length} rows
+            {table.getFilteredRowModel().rows.length} {t("grid.rows")}
           </span>
           <select
             value={table.getState().pagination.pageSize}
@@ -208,15 +329,15 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
             className="h-7 rounded border border-input bg-transparent px-2 text-xs outline-none"
           >
             {[10, 25, 50, 100].map((size) => (
-              <option key={size} value={size}>{size} / page</option>
+              <option key={size} value={size}>{size} {t("grid.perPage")}</option>
             ))}
           </select>
           <div className="flex gap-1">
-            <button onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()} className="px-2 py-1 rounded border border-input bg-transparent disabled:opacity-30 cursor-pointer">←</button>
+            <button aria-label={t("grid.previousPage")} onClick={() => table.previousPage()} disabled={!table.getCanPreviousPage()} className="px-2 py-1 rounded border border-input bg-transparent disabled:opacity-30 cursor-pointer">←</button>
             <span className="px-2 py-1 text-[var(--text-muted)]">
               {table.getState().pagination.pageIndex + 1} / {table.getPageCount()}
             </span>
-            <button onClick={() => table.nextPage()} disabled={!table.getCanNextPage()} className="px-2 py-1 rounded border border-input bg-transparent disabled:opacity-30 cursor-pointer">→</button>
+            <button aria-label={t("grid.nextPage")} onClick={() => table.nextPage()} disabled={!table.getCanNextPage()} className="px-2 py-1 rounded border border-input bg-transparent disabled:opacity-30 cursor-pointer">→</button>
           </div>
         </div>
       </div>

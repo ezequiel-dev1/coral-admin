@@ -31,7 +31,7 @@ export function InvoicesPage() {
     { accessorKey: "date", header: t("invoices.date"), size: 120 },
     { accessorKey: "dueDate", header: t("invoices.dueDate"), size: 120 },
     { accessorKey: "amount", header: t("invoices.amount"), size: 120, cell: ({ getValue }) => <span className="font-medium">{getValue() as string}</span> },
-    { accessorKey: "status", header: t("invoices.status"), size: 110, cell: ({ getValue }) => <Badge variant={statusVariant(getValue() as string)}>{getValue() as string}</Badge> },
+    { accessorKey: "status", header: t("invoices.status"), size: 110, cell: ({ getValue }) => <Badge variant={statusVariant(getValue() as string)}>{getValue() as string}</Badge>, meta: { filterVariant: "checkbox" } },
   ], [t]);
 
   return (

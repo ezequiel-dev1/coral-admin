@@ -27,8 +27,8 @@ export function AccountingPage() {
 
   const columns: ColumnDef<Entry, unknown>[] = useMemo(() => [
     { accessorKey: "date", header: t("accounting.date"), size: 120 },
-    { accessorKey: "account", header: t("accounting.account"), size: 150 },
-    { accessorKey: "type", header: t("accounting.type"), size: 100, cell: ({ getValue }) => <Badge variant={typeVariant(getValue() as string)}>{getValue() as string}</Badge> },
+    { accessorKey: "account", header: t("accounting.account"), size: 150, meta: { filterVariant: "checkbox" } },
+    { accessorKey: "type", header: t("accounting.type"), size: 100, cell: ({ getValue }) => <Badge variant={typeVariant(getValue() as string)}>{getValue() as string}</Badge>, meta: { filterVariant: "checkbox" } },
     { accessorKey: "description", header: t("accounting.description"), size: 280 },
     { accessorKey: "amount", header: t("accounting.amount"), size: 120, cell: ({ getValue }) => <span className="font-medium">{getValue() as string}</span> },
     { accessorKey: "balance", header: t("accounting.balance"), size: 120 },

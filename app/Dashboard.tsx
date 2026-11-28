@@ -5,6 +5,7 @@ import { fetchOrders, getUberEatsEnabled, setUberEatsEnabled, type Order } from 
 import { useAuth } from "./auth/AuthProvider";
 import { useTranslation } from "./i18n/LanguageProvider";
 import { ThemeToggle } from "./ThemeToggle";
+import { UBER_FEATURES_ENABLED } from "./lib/features";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MenuItemsPage } from "./pages/MenuItemsPage";
 import { MenuIngredientsPage } from "./pages/MenuIngredientsPage";
@@ -13,6 +14,7 @@ import { OrdersPage } from "./pages/OrdersPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { SalesReportPage } from "./pages/SalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
+import { AssetsPage } from "./pages/AssetsPage";
 import { authedFetch } from "./lib/apiFetch";
 import { OfflineSupport } from "./OfflineSupport";
 import { Button } from "@/components/ui/button";
@@ -23,6 +25,7 @@ import {
   UtensilsCrossed,
   Carrot,
   Users,
+  Package,
   ShoppingCart,
   ClipboardList,
   Bell,
@@ -32,6 +35,8 @@ import {
   Settings,
   BarChart3,
 } from "lucide-react";
+
+const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
 
 function getInitials(name: string): string {
   return name
@@ -46,7 +51,7 @@ export function Dashboard() {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useTranslation();
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -66,6 +71,17 @@ export function Dashboard() {
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
+
+  /** Only user toggles are saved, so the automatic narrow-screen collapse never overwrites the preference. */
+  function toggleSidebar() {
+    const next = !sidebarOpen;
+    setSidebarOpen(next);
+    try {
+      localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "1" : "0");
+    } catch {
+      // storage unavailable or full; ignore
+    }
+  }
 
   function setTab(key: string) {
     const hash = key.toLowerCase().replace(/ /g, "-");
@@ -109,7 +125,14 @@ export function Dashboard() {
 
   useEffect(() => {
     // On narrow screens the sidebar is a fixed icon rail
-    if (window.matchMedia("(max-width: 700px)").matches) setSidebarOpen(false);
+    // Read after mount (avoids SSR hydration mismatch). Narrow screens always start as the icon rail.
+    if (window.matchMedia("(max-width: 700px)").matches) { setSidebarOpen(false); return; }
+    try {
+      const saved = localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (saved !== null) setSidebarOpen(saved === "1");
+    } catch {
+      // storage unavailable; keep the default
+    }
   }, []);
 
   useEffect(() => {
@@ -117,6 +140,7 @@ export function Dashboard() {
   }, [lang]);
 
   useEffect(() => {
+    if (!UBER_FEATURES_ENABLED) return;
     getUberEatsEnabled().then(setUberEatsEnabledState).catch((error) => console.error("Failed to load Uber Eats setting:", error));
   }, []);
 
@@ -138,7 +162,7 @@ export function Dashboard() {
     async function checkUberOrders() {
       try {
         const all = await fetchOrders();
-        const incoming = all.filter((order: Order) => order.source === "uber-eats" && (order.uberWorkflowStatus ?? "new") === "new");
+        const incoming = !UBER_FEATURES_ENABLED ? [] : all.filter((order: Order) => order.source === "uber-eats" && (order.uberWorkflowStatus ?? "new") === "new");
         const ids = new Set(incoming.map((order) => order.id));
         if (knownUberOrderIds.current) {
           const fresh = incoming.filter((order) => !knownUberOrderIds.current!.has(order.id));
@@ -169,6 +193,7 @@ export function Dashboard() {
   ) ?? false;
   const isOverlord = user?.groups?.includes("Overlord") ?? false;
   const isAdministrator = user?.groups?.includes("Administrator") ?? false;
+  const isManager = user?.groups?.includes("Manager") ?? false;
 
   // Managers and Meseros get the day-to-day pages (Orders, Checkout); admin-only pages need Administrator/Overlord.
   const isStaff =
@@ -180,14 +205,15 @@ export function Dashboard() {
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
     { key: "Reports", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
-    { key: "Menu Items", administrator: true, label: t("nav.menuItems"), icon: UtensilsCrossed, public: false },
+    { key: "Menu Items", administrator: true, manager: true, label: t("nav.menuItems"), icon: UtensilsCrossed, public: false },
     { key: "Menu Ingredients", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
     { key: "Recipes", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
     { key: "Employees", administrator: true, label: t("nav.employees"), icon: Users, public: false },
+    { key: "Assets", label: t("nav.assets"), icon: Package, public: false },
   ];
 
   const navItems = allNavItems.filter((item) =>
-    item.public || (item.administrator && isAdministrator) || (!item.administrator && (isPrivileged || (item.staff && isStaff)))
+    item.public || (item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.administrator && (isPrivileged || (item.staff && isStaff)))
   );
 
   // If the requested tab isn't allowed for this user, fall back to their first available tab.
@@ -249,7 +275,7 @@ export function Dashboard() {
       <section className={`workspace ${sidebarOpen ? "" : "workspace-expanded"}`}>
         <header className="topbar">
           <div className="crumb">
-            <Button variant="ghost" size="icon-sm" onClick={() => setSidebarOpen(!sidebarOpen)} aria-label="Toggle sidebar" className="sidebar-toggle text-[var(--text-muted)] hover:text-[#3D4F9B]">
+            <Button variant="ghost" size="icon-sm" onClick={toggleSidebar} aria-label="Toggle sidebar" className="sidebar-toggle text-[var(--text-muted)] hover:text-[#3D4F9B]">
               {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
             </Button>
             <span>{dateStr}</span>
@@ -279,16 +305,17 @@ export function Dashboard() {
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
           {isAdministrator && activeTab === "Reports" && <SalesReportPage />}
-          {isAdministrator && activeTab === "Menu Items" && <MenuItemsPage />}
+          {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
+          {isPrivileged && activeTab === "Assets" && <AssetsPage />}
         </div>
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader><DialogTitle>{t("settings.title")}</DialogTitle></DialogHeader>
             <div className="settings-dialog-list">
-              <label className="settings-row"><span>{t("settings.uberEats")}</span><span className="settings-toggle"><input type="checkbox" checked={uberEatsEnabled} onChange={(event) => toggleUberEats(event.target.checked)} /><i /></span></label>
+              {UBER_FEATURES_ENABLED && <label className="settings-row"><span>{t("settings.uberEats")}</span><span className="settings-toggle"><input type="checkbox" checked={uberEatsEnabled} onChange={(event) => toggleUberEats(event.target.checked)} /><i /></span></label>}
               <div className="invite-section"><strong>{t("settings.inviteTitle")}</strong><input value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} type="email" placeholder={t("settings.inviteEmail")} /><div className="invite-groups">{["Administrator", "Manager", "Mesero"].map((group) => <label key={group}><input type="checkbox" checked={inviteGroups.includes(group)} onChange={() => setInviteGroups((groups) => groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group])} />{group}</label>)}</div><Button size="sm" disabled={!inviteEmail || inviteGroups.length === 0} onClick={sendInvite}>{t("settings.sendInvite")}</Button>{inviteMessage && <small>{inviteMessage}</small>}</div>
             </div>
           </DialogContent>

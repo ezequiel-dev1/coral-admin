@@ -25,11 +25,11 @@ export function ExpensesPage() {
 
   const columns: ColumnDef<Expense, unknown>[] = useMemo(() => [
     { accessorKey: "date", header: t("expenses.date"), size: 120 },
-    { accessorKey: "category", header: t("expenses.category"), size: 150, cell: ({ getValue }) => <Badge variant="secondary">{getValue() as string}</Badge> },
+    { accessorKey: "category", header: t("expenses.category"), size: 150, cell: ({ getValue }) => <Badge variant="secondary">{getValue() as string}</Badge>, meta: { filterVariant: "checkbox" } },
     { accessorKey: "vendor", header: t("expenses.vendor"), size: 180 },
     { accessorKey: "description", header: t("expenses.description"), size: 250 },
     { accessorKey: "amount", header: t("expenses.amount"), size: 120, cell: ({ getValue }) => <span className="font-medium">{getValue() as string}</span> },
-    { accessorKey: "paymentMethod", header: t("expenses.paymentMethod"), size: 140 },
+    { accessorKey: "paymentMethod", header: t("expenses.paymentMethod"), size: 140, meta: { filterVariant: "checkbox" } },
   ], [t]);
 
   return (

@@ -31,7 +31,8 @@
     "reservations": "Reservations",
     "employees": "Employees",
     "recipes": "Recipes",
-    "reports": "Reports"
+    "reports": "Reports",
+    "assets": "Assets"
   },
   "reports": {
     "eyebrow": "MANAGER REPORTING",
@@ -471,8 +472,13 @@
     "namePlaceholder": "e.g. Octopus",
     "category": "Category",
     "categoryPlaceholder": "e.g. Seafood",
-    "percentage": "Percentage",
-    "percentagePlaceholder": "e.g. 1 kg",
+    "unitSize": "Unit Size",
+    "unitSizePlaceholder": "e.g. 1",
+    "unitType": "Unit Type",
+    "unitTypeNone": "—",
+    "unit_kg": "Kg",
+    "unit_lt": "Lt",
+    "unit_units": "Units",
     "price": "Price",
     "pricePlaceholder": "e.g. 160.00",
     "available": "Availability",
@@ -490,7 +496,11 @@
     "save": "Save",
     "cancel": "Cancel",
     "creating": "Creating...",
-    "saving": "Saving..."
+    "saving": "Saving...",
+    "delete": "Delete",
+    "loading": "Loading ingredients...",
+    "noItems": "No ingredients found.",
+    "allCategories": "All categories"
   },
   "providers": {
     "title": "Providers",
@@ -876,6 +886,48 @@
     "pay_other": "Other"
   },
   "recipes": {
-    "title": "Recipes", "subtitle": "Main dishes and supplements linked to menu items and ingredients.", "add": "Add recipe", "recipe": "Recipe", "category": "Category", "main": "Main dish", "supplement": "Supplement", "menuItem": "Menu item", "noMenuItem": "No menu item linked", "ingredients": "Ingredients", "delete": "Delete recipe", "addTitle": "Add recipe", "namePlaceholder": "Recipe name", "noLinkedMenuItem": "No linked menu item", "addIngredient": "Add ingredient link", "save": "Save"
+    "title": "Recipes", "subtitle": "Main dishes and supplements linked to menu items and ingredients.", "add": "Add recipe", "recipe": "Recipe", "category": "Category", "main": "Main dish", "supplement": "Supplement", "menuItem": "Menu item", "noMenuItem": "No menu item linked", "ingredients": "Ingredients", "delete": "Delete recipe", "addTitle": "Add recipe", "namePlaceholder": "Recipe name", "noLinkedMenuItem": "No linked menu item", "addIngredient": "Add ingredient link", "save": "Save", "usedIn": "Used in", "itemsWithoutRecipe": "{{count}} menu items without recipe", "recipesWithoutItem": "{{count}} recipes without menu item", "unusedSupplements": "{{count}} supplements not used by any main dish", "edit": "Edit", "search": "Search recipes...", "noRecipes": "No recipes found.", "supplements": "Supplements", "confirmDelete": "Delete \"{{name}}\"?", "amount": "Amount", "unit": "Unit", "amountRequired": "Enter an amount greater than 0 (up to 3 decimals) and choose Kg or Units for every selected item.", "editTitle": "Edit recipe", "cancel": "Cancel", "searchSupplements": "Search supplements...", "searchIngredients": "Search ingredients...", "noMatches": "No matches.", "quickAddSupplement": "New supplement", "quickAddIngredient": "New ingredient", "quickAddName": "Name", "quickAddConfirm": "Add", "quickAddSaving": "Adding...", "quickAddSupplementHint": "It is created as a supplement recipe with no ingredients and selected here. You can complete it later in Recipes.", "quickAddIngredientHint": "It is created in stock with no category or price and selected here. You can complete it later in Ingredients.", "quickAddExists": "One with this name already exists.", "quickAddError": "Could not add it. Please try again.", "increase": "Increase", "decrease": "Decrease", "unit_kg": "Kg", "unit_units": "Units"
+  },
+  "assets": {
+    "title": "Assets",
+    "subtitle": "Equipment, utensils and consumables owned by the company",
+    "addItem": "Add asset",
+    "editItem": "Edit asset",
+    "delete": "Delete",
+    "search": "Search assets...",
+    "description": "Description",
+    "quantity": "Quantity",
+    "unit": "Unit",
+    "category": "Category",
+    "unitPrice": "Unit price",
+    "total": "Total",
+    "grandTotal": "Total value",
+    "loading": "Loading assets...",
+    "noAssets": "No assets found.",
+    "cat_kitchenFurniture": "Kitchen furniture",
+    "cat_diningFurniture": "Dining furniture",
+    "taxIncluded": "incl. {{rate}}% tax",
+    "cat_utensil": "Utensil",
+    "cat_consumable": "Consumables",
+    "confirmDelete": "Delete \"{{name}}\"?",
+    "saveError": "Could not save the asset. Please try again.",
+    "deleteError": "Could not delete the asset.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving...",
+    "allCategories": "All categories"
+  },
+  "grid": {
+    "search": "Search...",
+    "filter": "Filter...",
+    "loading": "Loading...",
+    "rows": "rows",
+    "perPage": "/ page",
+    "resizeColumn": "Resize column",
+    "previousPage": "Previous page",
+    "nextPage": "Next page",
+    "all": "All",
+    "selected": "{{count}} selected",
+    "clear": "Clear filter"
   }
 }

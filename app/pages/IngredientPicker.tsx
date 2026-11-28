@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import type { MenuIngredient } from "../lib/dynamodb";
+import { capitalize } from "../lib/text";
 
 /** True on touch-first devices (iPad, phones). Updates if the input mode changes. */
 export function useIsTouchDevice(): boolean {
@@ -142,7 +143,7 @@ export function IngredientPicker({
                           !dimUnavailable || ing.available ? "" : "text-[var(--text-muted)] line-through"
                         }`}
                       >
-                        {ing.name}
+                        {capitalize(ing.name)}
                       </span>
                       <span
                         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md border-2 ${
@@ -168,7 +169,7 @@ export function IngredientPicker({
                       onChange={() => onToggle(ing.id)}
                     />
                     <span className={!dimUnavailable || ing.available ? "" : "text-[var(--text-muted)] line-through"}>
-                      {ing.name}
+                      {capitalize(ing.name)}
                     </span>
                   </label>
                 ))}

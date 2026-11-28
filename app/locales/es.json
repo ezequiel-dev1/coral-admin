@@ -31,7 +31,8 @@
     "reservations": "Reservaciones",
     "employees": "Empleados",
     "recipes": "Recetas",
-    "reports": "Reportes"
+    "reports": "Reportes",
+    "assets": "Activos"
   },
   "reports": {
     "eyebrow": "REPORTES GERENCIALES",
@@ -471,8 +472,13 @@
     "namePlaceholder": "ej. Pulpo",
     "category": "Categoría",
     "categoryPlaceholder": "ej. Mariscos",
-    "percentage": "Porcentaje",
-    "percentagePlaceholder": "ej. 1 kg",
+    "unitSize": "Tamaño de unidad",
+    "unitSizePlaceholder": "ej. 1",
+    "unitType": "Tipo de unidad",
+    "unitTypeNone": "—",
+    "unit_kg": "Kg",
+    "unit_lt": "Lt",
+    "unit_units": "Unidades",
     "price": "Precio",
     "pricePlaceholder": "ej. 160.00",
     "available": "Disponibilidad",
@@ -490,7 +496,11 @@
     "save": "Guardar",
     "cancel": "Cancelar",
     "creating": "Creando...",
-    "saving": "Guardando..."
+    "saving": "Guardando...",
+    "delete": "Eliminar",
+    "loading": "Cargando ingredientes...",
+    "noItems": "No se encontraron ingredientes.",
+    "allCategories": "Todas las categorías"
   },
   "providers": {
     "title": "Proveedores",
@@ -876,6 +886,48 @@
     "pay_other": "Otra"
   },
   "recipes": {
-    "title": "Recetas", "subtitle": "Platillos principales y complementos vinculados a elementos del menú e ingredientes.", "add": "Agregar receta", "recipe": "Receta", "category": "Categoría", "main": "Platillo principal", "supplement": "Complemento", "menuItem": "Elemento del menú", "noMenuItem": "Sin elemento del menú vinculado", "ingredients": "Ingredientes", "delete": "Eliminar receta", "addTitle": "Agregar receta", "namePlaceholder": "Nombre de la receta", "noLinkedMenuItem": "Sin elemento del menú vinculado", "addIngredient": "Agregar vínculo de ingrediente", "save": "Guardar"
+    "title": "Recetas", "subtitle": "Platillos principales y complementos vinculados a elementos del menú e ingredientes.", "add": "Agregar receta", "recipe": "Receta", "category": "Categoría", "main": "Platillo principal", "supplement": "Complemento", "menuItem": "Elemento del menú", "noMenuItem": "Sin elemento del menú vinculado", "ingredients": "Ingredientes", "delete": "Eliminar receta", "addTitle": "Agregar receta", "namePlaceholder": "Nombre de la receta", "noLinkedMenuItem": "Sin elemento del menú vinculado", "addIngredient": "Agregar vínculo de ingrediente", "save": "Guardar", "usedIn": "Se usa en", "itemsWithoutRecipe": "{{count}} elementos del menú sin receta", "recipesWithoutItem": "{{count}} recetas sin elemento del menú", "unusedSupplements": "{{count}} complementos sin platillo principal", "edit": "Editar", "search": "Buscar recetas...", "noRecipes": "No se encontraron recetas.", "supplements": "Complementos", "confirmDelete": "¿Eliminar \"{{name}}\"?", "amount": "Cantidad", "unit": "Unidad", "amountRequired": "Ingresa una cantidad mayor a 0 (hasta 3 decimales) y elige Kg o Unidades para cada elemento seleccionado.", "editTitle": "Editar receta", "cancel": "Cancelar", "searchSupplements": "Buscar complementos...", "searchIngredients": "Buscar ingredientes...", "noMatches": "Sin resultados.", "quickAddSupplement": "Nuevo complemento", "quickAddIngredient": "Nuevo ingrediente", "quickAddName": "Nombre", "quickAddConfirm": "Agregar", "quickAddSaving": "Agregando...", "quickAddSupplementHint": "Se crea como receta de complemento sin ingredientes y queda seleccionado aquí. Puedes completarlo después en Recetas.", "quickAddIngredientHint": "Se crea en existencia, sin categoría ni precio, y queda seleccionado aquí. Puedes completarlo después en Ingredientes.", "quickAddExists": "Ya existe uno con este nombre.", "quickAddError": "No se pudo agregar. Inténtalo de nuevo.", "increase": "Aumentar", "decrease": "Disminuir", "unit_kg": "Kg", "unit_units": "Unidades"
+  },
+  "assets": {
+    "title": "Activos",
+    "subtitle": "Equipo, utensilios y consumibles de la empresa",
+    "addItem": "Agregar activo",
+    "editItem": "Editar activo",
+    "delete": "Eliminar",
+    "search": "Buscar activos...",
+    "description": "Descripción",
+    "quantity": "Cantidad",
+    "unit": "Unidad",
+    "category": "Categoría",
+    "unitPrice": "Precio unitario",
+    "total": "Total",
+    "grandTotal": "Valor total",
+    "loading": "Cargando activos...",
+    "noAssets": "No se encontraron activos.",
+    "cat_kitchenFurniture": "Mobiliario de cocina",
+    "cat_diningFurniture": "Mobiliario comensal",
+    "taxIncluded": "IVA {{rate}}% incluido",
+    "cat_utensil": "Utensilio",
+    "cat_consumable": "Consumibles",
+    "confirmDelete": "¿Eliminar \"{{name}}\"?",
+    "saveError": "No se pudo guardar el activo. Inténtalo de nuevo.",
+    "deleteError": "No se pudo eliminar el activo.",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "saving": "Guardando...",
+    "allCategories": "Todas las categorías"
+  },
+  "grid": {
+    "search": "Buscar...",
+    "filter": "Filtrar...",
+    "loading": "Cargando...",
+    "rows": "filas",
+    "perPage": "/ página",
+    "resizeColumn": "Cambiar tamaño de columna",
+    "previousPage": "Página anterior",
+    "nextPage": "Página siguiente",
+    "all": "Todos",
+    "selected": "{{count}} seleccionados",
+    "clear": "Limpiar filtro"
   }
 }

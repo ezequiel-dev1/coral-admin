@@ -27,11 +27,11 @@ export function ProvidersPage() {
 
   const columns: ColumnDef<Provider, unknown>[] = useMemo(() => [
     { accessorKey: "name", header: t("providers.name"), size: 200 },
-    { accessorKey: "category", header: t("providers.category"), size: 160 },
+    { accessorKey: "category", header: t("providers.category"), size: 160, meta: { filterVariant: "checkbox" } },
     { accessorKey: "contact", header: t("providers.contact"), size: 150 },
     { accessorKey: "phone", header: t("providers.phone"), size: 130 },
     { accessorKey: "email", header: t("providers.email"), size: 200 },
-    { accessorKey: "status", header: t("providers.status"), size: 110, cell: ({ getValue }) => <Badge variant={statusVariant(getValue() as string)}>{getValue() as string}</Badge> },
+    { accessorKey: "status", header: t("providers.status"), size: 110, meta: { filterVariant: "checkbox" }, cell: ({ getValue }) => <Badge variant={statusVariant(getValue() as string)}>{getValue() as string}</Badge> },
   ], [t]);
 
   return (

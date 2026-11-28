@@ -197,7 +197,7 @@ export function EmployeesPage() {
   const columns: ColumnDef<Employee, unknown>[] = useMemo(
     () => [
       { accessorKey: "fullName", header: t("employees.fullName"), size: 220 },
-      { accessorKey: "position", header: t("employees.position"), size: 160 },
+      { accessorKey: "position", header: t("employees.position"), size: 160, meta: { filterVariant: "checkbox" } },
       {
         accessorKey: "weeklySalary",
         header: t("employees.weeklySalary"),
@@ -208,6 +208,7 @@ export function EmployeesPage() {
         accessorKey: "paymentMethod",
         header: t("employees.paymentMethod"),
         size: 130,
+        meta: { filterVariant: "checkbox", filterLabel: (v: string) => t(`employees.pay_${v}`) },
         cell: ({ getValue }) => t(`employees.pay_${getValue() as string}`),
       },
       { accessorKey: "phone", header: t("employees.phone"), size: 140 },
@@ -239,6 +240,7 @@ export function EmployeesPage() {
         accessorKey: "active",
         header: t("employees.status"),
         size: 110,
+        meta: { filterVariant: "checkbox", filterLabel: (v: string) => t(v === "true" ? "employees.active" : "employees.inactive") },
         cell: ({ getValue }) => (
           <Badge variant={getValue() ? "secondary" : "outline"}>
             {getValue() ? t("employees.active") : t("employees.inactive")}

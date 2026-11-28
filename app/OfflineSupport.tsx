@@ -7,7 +7,14 @@ export function OfflineSupport() {
   useEffect(() => {
     const refresh = () => { setOffline(isOffline()); setPending(pendingOrderCount()); };
     const sync = async () => { await syncOfflineOrders(saveOrder); refresh(); };
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+    if ("serviceWorker" in navigator) {
+      if (process.env.NODE_ENV === "production") navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      else {
+        // Dev asset URLs are not content-hashed, so a cache-first worker would serve stale CSS/JS.
+        navigator.serviceWorker.getRegistrations().then((registrations) => registrations.forEach((registration) => registration.unregister())).catch(() => undefined);
+        if ("caches" in window) caches.keys().then((keys) => keys.filter((key) => key.startsWith("coral-shell-")).forEach((key) => caches.delete(key))).catch(() => undefined);
+      }
+    }
     refresh(); window.addEventListener("online", sync); window.addEventListener("offline", refresh); window.addEventListener("coral:outbox", refresh);
     const timer = window.setInterval(sync, 30_000);
     return () => { window.removeEventListener("online", sync); window.removeEventListener("offline", refresh); window.removeEventListener("coral:outbox", refresh); window.clearInterval(timer); };

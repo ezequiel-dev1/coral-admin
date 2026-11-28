@@ -50,6 +50,7 @@ import {
   type OrderModifier,
   type ServiceType,
 } from "../lib/dynamodb";
+import { UBER_FEATURES_ENABLED } from "../lib/features";
 import {
   TAKEOUT_LABEL,
   adjustmentsOf,
@@ -180,6 +181,7 @@ export function OrdersPage() {
   }, [load]);
 
   useEffect(() => {
+    if (!UBER_FEATURES_ENABLED) return;
     getUberEatsEnabled().then(setUberEatsEnabled).catch((err) => console.error("Failed to load Uber Eats setting:", err));
   }, []);
 
@@ -557,7 +559,7 @@ export function OrdersPage() {
           className="order-details-desktop"
         />
       )}
-      {uberEatsEnabled && <UberOrdersBoard
+      {UBER_FEATURES_ENABLED && uberEatsEnabled && <UberOrdersBoard
         orders={orders}
         loading={loading}
         busy={busy}

@@ -1,158 +1,333 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, Printer } from "lucide-react";
-import { MenuItem } from "../lib/dynamodb";
+import { X, Printer, RefreshCw, TriangleAlert } from "lucide-react";
+import { fetchMenuIngredients, fetchMenuItems, isMenuItemAvailable, MenuItem } from "../lib/dynamodb";
 
 /**
- * Printable, print-optimized version of the live menu. Categories are kept in
- * alphabetical order and split across at most two balanced printed pages.
+ * Printable menu brochure in the Coral brand style, printed on US Letter landscape, double-sided
+ * (flip on short edge) and folded:
+ *
+ *   bifold  (menu fits 2 panels)  outside: [back | cover]          inside: [1 | 2]
+ *   trifold (menu fits 3 panels)  outside: [flap | back | cover]   inside: [1 | 2 | 3]
+ *
+ * Menu data is fetched live when the view opens and filtered with the same rule as the POS
+ * (marked available and every linked ingredient in stock).
  */
 
+/** Sections print in this order. Categories not listed follow, ordered by their items' menu order. */
+const CATEGORY_ORDER = ["entradas y sopas", "tostadas", "tacos", "especialidades", "combos", "bebidas"];
+
+/** Sheet = Letter landscape at 96 px/in. Keep in sync with .cm-sheet in globals.css. */
+const PANEL_HEIGHT = 816;
+type Format = "bifold" | "trifold";
+const FORMATS: Record<Format, { panels: number; width: number; fontSize: number }> = {
+  bifold: { panels: 2, width: 528, fontSize: 15 },
+  trifold: { panels: 3, width: 352, fontSize: 11.5 },
+};
+/** Layouts tried in order: bifold, then trifold, then trifold with slightly smaller type. */
+const ATTEMPTS: { format: Format; scale: number }[] = [
+  { format: "bifold", scale: 1 },
+  { format: "trifold", scale: 1 },
+  { format: "trifold", scale: 0.94 },
+  { format: "trifold", scale: 0.88 },
+  { format: "trifold", scale: 0.82 },
+];
+/** Space kept clear above the bottom coral accent, in em of the panel font size. */
+const ACCENT_CLEARANCE_EM = 2;
+
+const keyOf = (value: string) =>
+  value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLocaleLowerCase("es");
+
+/** Spanish connectors left lowercase when they are typed lowercase ("Taco de Camarón con New York"). */
+const SMALL_WORDS = new Set(["de", "del", "con", "al", "y", "a", "en", "la", "las", "los", "el", "o", "para", "sin"]);
+/** Capitalizes lowercase words for print; words already capitalized in the menu (e.g. "El De Ley") are kept. */
+function titleCase(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((word, i) => (i > 0 && SMALL_WORDS.has(word) ? word : word.charAt(0).toLocaleUpperCase("es") + word.slice(1)))
+    .join(" ");
+}
+
+/** "$150.00" -> "$150", "12.5" -> "$12.50". */
 function formatPrice(price: string): string {
-  const trimmed = (price ?? "").toString().trim();
-  if (!trimmed) return "";
-  return trimmed.startsWith("$") ? trimmed : `$${trimmed}`;
+  const n = Number(String(price ?? "").replace(/[$,\s]/g, ""));
+  if (!String(price ?? "").trim() || !Number.isFinite(n)) return String(price ?? "").trim();
+  return Number.isInteger(n) ? `$${n}` : `$${n.toFixed(2)}`;
 }
 
-/** The small coral sprig used as a decorative accent. */
-function CoralSprig({ className }: { className?: string }) {
-  return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src="/coral-icon.png" alt="" className={className} aria-hidden />
-  );
+type Section = { key: string; title: string; items: MenuItem[] };
+
+function buildSections(items: MenuItem[]): Section[] {
+  const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
+  const groups = new Map<string, Section>();
+  for (const item of items) {
+    const title = item.category?.trim() || "Otros";
+    const key = keyOf(title);
+    const group = groups.get(key) ?? { key, title, items: [] };
+    group.items.push(item);
+    groups.set(key, group);
+  }
+  const byOrder = (a: MenuItem, b: MenuItem) => (a.order ?? 0) - (b.order ?? 0) || collator.compare(a.name, b.name);
+  const sections = [...groups.values()].map((s) => ({ ...s, items: s.items.sort(byOrder) }));
+  const rank = (s: Section) => {
+    const i = CATEGORY_ORDER.indexOf(s.key);
+    return i === -1 ? CATEGORY_ORDER.length : i;
+  };
+  const firstOrder = (s: Section) => Math.min(...s.items.map((i) => i.order ?? 0));
+  return sections.sort((a, b) => rank(a) - rank(b) || firstOrder(a) - firstOrder(b) || collator.compare(a.title, b.title));
 }
 
-/** Stylized wave accent, drawn inline so it prints crisply. */
-function WaveAccent({ className }: { className?: string }) {
+function SectionBlock({ section }: { section: Section }) {
   return (
-    <svg viewBox="0 0 80 40" className={className} aria-hidden fill="none">
-      <path
-        d="M2 26 C 14 14, 26 14, 38 24 S 66 34, 78 22"
-        stroke="#6b8cae"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-      <path
-        d="M2 34 C 14 22, 26 22, 38 32 S 66 42, 78 30"
-        stroke="#9db6d1"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-/** Short coral flourish flanking the page heading. */
-function Flourish({ flip }: { flip?: boolean }) {
-  return (
-    <svg
-      viewBox="0 0 90 20"
-      className="pm-flourish"
-      aria-hidden
-      style={flip ? { transform: "scaleX(-1)" } : undefined}
-    >
-      <path
-        d="M4 12 C 20 2, 34 2, 48 11 C 58 17, 70 17, 86 9"
-        stroke="#e08a5f"
-        strokeWidth="2.5"
-        strokeLinecap="round"
-        fill="none"
-      />
-    </svg>
-  );
-}
-
-/** Soft watercolor wave band along the bottom of each page. */
-function WaveBand() {
-  return (
-    <svg className="pm-waveband" viewBox="0 0 800 70" preserveAspectRatio="none" aria-hidden>
-      <path d="M0 40 C 150 18, 280 54, 430 36 S 680 20, 800 42 L800 70 L0 70 Z" fill="#cdddea" />
-      <path d="M0 50 C 160 30, 300 62, 450 46 S 690 34, 800 52 L800 70 L0 70 Z" fill="#9db6d1" />
-    </svg>
-  );
-}
-
-function BrandHeader() {
-  return (
-    <div className="pm-brand">
-      <CoralSprig className="pm-brand-icon" />
-      <div className="pm-brand-name">CORAL</div>
-      <div className="pm-brand-sub">REEF &amp; BEEF</div>
-    </div>
-  );
-}
-
-function SectionBlock({ title, items, showDescription }: { title: string; items: MenuItem[]; showDescription?: boolean }) {
-  return (
-    <div className="pm-section">
-      <div className="pm-section-pill">
-        <span>{title}</span>
-      </div>
-      <ul className="pm-items">
-        {items.map((item) => (
-          <li key={item.id} className="pm-item">
-            <div className="pm-item-line">
-              <span className="pm-item-name">{item.name}</span>
-              <span className="pm-leader" aria-hidden />
-              <span className="pm-item-price">{formatPrice(item.price)}</span>
-            </div>
-            {showDescription && item.description && (
-              <div className="pm-item-desc">{item.description}</div>
-            )}
-          </li>
-        ))}
+    <section className="cm-section">
+      <h2 className="cm-section-title">
+        <span>{section.title.toLocaleUpperCase("es")}</span>
+      </h2>
+      <ul className="cm-items">
+        {section.items.map((item) => {
+          const description = item.description?.trim();
+          return (
+            <li key={item.id} className={"cm-item" + (description ? " cm-item-featured" : "")}>
+              <div className="cm-item-line">
+                <span className="cm-item-name">{titleCase(item.name)}</span>
+                <span className="cm-leader" aria-hidden />
+                <span className="cm-item-price">{formatPrice(item.price)}</span>
+              </div>
+              {description && <p className="cm-item-desc">{description}</p>}
+            </li>
+          );
+        })}
       </ul>
+    </section>
+  );
+}
+
+/* eslint-disable @next/next/no-img-element */
+const Watermark = () => <img src="/coral-sprig-white.png" alt="" aria-hidden className="cm-watermark" />;
+
+function CoverPanel() {
+  return (
+    <div className="cm-panel cm-panel-cover">
+      <Watermark />
+      <img src="/coral-logo-vertical-light.png" alt="Coral Reef & Beef" className="cm-cover-logo" />
+      <div className="cm-cover-title">MENÚ</div>
     </div>
   );
 }
 
-export function PrintableMenu({
-  items,
-  onClose,
-}: {
-  items: MenuItem[];
-  onClose: () => void;
-}) {
-  const categories = useMemo(() => {
-    const collator = new Intl.Collator("es", { numeric: true, sensitivity: "base" });
-    const groups = new Map<string, MenuItem[]>();
+/** Back cover and trifold flap: the coral icon only (branding/CORAL LOGO/Sin Fondo/CORAL-ICONO.png). */
+function BrandPanel() {
+  return (
+    <div className="cm-panel cm-panel-brand">
+      <Watermark />
+      <img src="/coral-icon.png" alt="Coral Reef & Beef" className="cm-brand-logo" />
+    </div>
+  );
+}
 
-    for (const item of items) {
-      const category = item.category?.trim() || "SIN CATEGORÍA";
-      groups.set(category, [...(groups.get(category) ?? []), item]);
+function MenuPanel({ sections }: { sections: Section[] }) {
+  return (
+    <div className="cm-panel cm-panel-menu">
+      <Watermark />
+      <img src="/coral-logo-vertical-light.png" alt="Coral Reef & Beef" className="cm-header-logo" />
+      {sections.map((s) => (
+        <SectionBlock key={s.key} section={s} />
+      ))}
+      <img src="/coral-icon.png" alt="" aria-hidden className="cm-corner-sprig" />
+    </div>
+  );
+}
+/* eslint-enable @next/next/no-img-element */
+
+type Layout = { format: Format; scale: number; pages: string[][]; overflow: boolean };
+
+/**
+ * Splits section heights, in order, into at most `panels` consecutive groups so the tallest group
+ * is as short as possible. Menus have a handful of sections, so trying every split is cheap.
+ */
+function balancedPartition(heights: number[], panels: number): { groups: number[][]; maxHeight: number } {
+  const n = heights.length;
+  const k = Math.min(panels, n);
+  let best: { groups: number[][]; maxHeight: number } = { groups: [heights.map((_, i) => i)], maxHeight: Infinity };
+  const search = (start: number, left: number, groups: number[][], max: number) => {
+    if (max >= best.maxHeight) return;
+    if (left === 1) {
+      const rest = heights.slice(start).reduce((a, b) => a + b, 0);
+      const m = Math.max(max, rest);
+      if (m < best.maxHeight) best = { groups: [...groups, Array.from({ length: n - start }, (_, i) => start + i)], maxHeight: m };
+      return;
     }
+    let sum = 0;
+    // Leave at least one section for each remaining group.
+    for (let end = start; end <= n - left; end++) {
+      sum += heights[end];
+      search(end + 1, left - 1, [...groups, Array.from({ length: end - start + 1 }, (_, i) => start + i)], Math.max(max, sum));
+    }
+  };
+  if (n === 0) return { groups: [], maxHeight: 0 };
+  search(0, k, [], 0);
+  return best;
+}
 
-    return [...groups.entries()]
-      .sort(([a], [b]) => collator.compare(a, b))
-      .map(([category, categoryItems]) => ({
-        category,
-        items: [...categoryItems].sort((a, b) => collator.compare(a.name, b.name)),
+/** Fallback when nothing fits: fill panels top-down; an oversized section gets a panel of its own. */
+function greedyPages(blocks: { key: string; height: number }[], budget: number): string[][] {
+  const pages: string[][] = [];
+  let current: string[] = [];
+  let used = 0;
+  for (const block of blocks) {
+    if (current.length && used + block.height > budget) {
+      pages.push(current);
+      current = [];
+      used = 0;
+    }
+    current.push(block.key);
+    used += block.height;
+  }
+  if (current.length) pages.push(current);
+  return pages;
+}
+
+/** Fetches the live menu (no offline cache) filtered with the POS availability rule. */
+async function fetchPrintableItems(): Promise<MenuItem[]> {
+  const [menuItems, ingredients] = await Promise.all([
+    fetchMenuItems({ allowCache: false }),
+    fetchMenuIngredients({ allowCache: false }),
+  ]);
+  return menuItems.filter((item) => isMenuItemAvailable(item, ingredients));
+}
+
+const panelStyle = (format: Format, scale: number) =>
+  ({ width: FORMATS[format].width, fontSize: FORMATS[format].fontSize * scale }) as const;
+
+/**
+ * Measures the sections at each candidate size until one layout fits its panels, then renders
+ * the sheets. Mounted with a new key for every data load, so it always starts from bifold.
+ */
+function BrochureSheets({ sections, onLayout }: { sections: Section[]; onLayout: (layout: Layout) => void }) {
+  const sectionByKey = useMemo(() => new Map(sections.map((s) => [s.key, s])), [sections]);
+  const measureRef = useRef<HTMLDivElement>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [layout, setLayout] = useState<Layout | null>(null);
+
+  useLayoutEffect(() => {
+    const root = measureRef.current;
+    if (layout || !root) return;
+    const { format, scale } = ATTEMPTS[attempt];
+    const measure = () => {
+      const panel = getComputedStyle(root);
+      const fontSize = parseFloat(panel.fontSize);
+      const header = root.querySelector<HTMLElement>(".cm-header-logo");
+      const headerHeight = header ? header.getBoundingClientRect().height + parseFloat(getComputedStyle(header).marginBottom) : 0;
+      const budget =
+        PANEL_HEIGHT - parseFloat(panel.paddingTop) - parseFloat(panel.paddingBottom) - headerHeight - ACCENT_CLEARANCE_EM * fontSize;
+      const blocks = [...root.querySelectorAll<HTMLElement>("[data-section]")].map((block) => ({
+        key: block.dataset.section!,
+        height: block.getBoundingClientRect().height + parseFloat(getComputedStyle(block.firstElementChild as HTMLElement).marginBottom),
       }));
-  }, [items]);
-
-  const pages = useMemo(() => {
-    const itemTarget = Math.ceil(categories.reduce((total, group) => total + group.items.length, 0) / 2);
-    const firstPage: typeof categories = [];
-    const secondPage: typeof categories = [];
-    let firstPageItems = 0;
-
-    for (const group of categories) {
-      // Do not split a category across pages. Once the first page has reached
-      // its item target, remaining categories continue on page two.
-      if (firstPage.length === 0 || firstPageItems < itemTarget) {
-        firstPage.push(group);
-        firstPageItems += group.items.length;
+      // Spread the sections evenly over the format's panels (sections are never split).
+      const balanced = balancedPartition(blocks.map((b) => b.height), FORMATS[format].panels);
+      const fits = balanced.maxHeight <= budget;
+      const pages = fits ? balanced.groups.map((g) => g.map((i) => blocks[i].key)) : greedyPages(blocks, budget);
+      if (fits || attempt === ATTEMPTS.length - 1) {
+        const result = { format, scale, pages, overflow: !fits };
+        setLayout(result);
+        onLayout(result);
       } else {
-        secondPage.push(group);
+        setAttempt((a) => a + 1);
       }
+    };
+    const logo = root.querySelector<HTMLImageElement>(".cm-header-logo");
+    if (logo && !logo.complete) {
+      logo.addEventListener("load", measure, { once: true });
+      return () => logo.removeEventListener("load", measure);
     }
+    measure();
+  }, [layout, attempt, onLayout]);
 
-    return secondPage.length > 0 ? [firstPage, secondPage] : [firstPage];
-  }, [categories]);
+  if (!layout) {
+    const measuring = ATTEMPTS[attempt];
+    return (
+      // Off-screen copy used only to measure section heights for the current attempt.
+      <div className="cm-measure" aria-hidden>
+        <div className="cm-panel cm-panel-menu" ref={measureRef} style={panelStyle(measuring.format, measuring.scale)}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/coral-logo-vertical-light.png" alt="" className="cm-header-logo" />
+          {sections.map((s) => (
+            <div key={s.key} data-section={s.key}>
+              <SectionBlock section={s} />
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
 
-  // Close on Escape.
+  // Inside sheets hold the menu panels; extra panels (only when nothing fits) go on another sheet.
+  const per = FORMATS[layout.format].panels;
+  const insideSheets: string[][][] = [];
+  for (let i = 0; i < Math.max(layout.pages.length, per); i += per) {
+    insideSheets.push(Array.from({ length: per }, (_, j) => layout.pages[i + j] ?? []));
+  }
+
+  return (
+    <div className="cm-scroll" style={{ fontSize: FORMATS[layout.format].fontSize * layout.scale }}>
+      <div className="cm-sheet-label">Exterior</div>
+      <div className={`cm-sheet cm-sheet-${layout.format}`}>
+        {layout.format === "trifold" && <BrandPanel />}
+        <BrandPanel />
+        <CoverPanel />
+      </div>
+      {insideSheets.map((panels, i) => (
+        <div key={i} className="cm-sheet-group">
+          <div className="cm-sheet-label">Interior{i > 0 ? ` (hoja extra ${i})` : ""}</div>
+          <div className={`cm-sheet cm-sheet-${layout.format}`}>
+            {panels.map((keys, j) => (
+              <MenuPanel key={j} sections={keys.map((k) => sectionByKey.get(k)).filter((x): x is Section => Boolean(x))} />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function PrintableMenu({ onClose }: { onClose: () => void }) {
+  const [status, setStatus] = useState<"loading" | "error" | "ready">("loading");
+  const [items, setItems] = useState<MenuItem[]>([]);
+  const [loadedAt, setLoadedAt] = useState<Date | null>(null);
+  /** Bumped by "Actualizar"; each load remounts the pagination from scratch. */
+  const [loadId, setLoadId] = useState(0);
+  const [layout, setLayout] = useState<Layout | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPrintableItems()
+      .then((live) => {
+        if (!active) return;
+        setItems(live);
+        setLoadedAt(new Date());
+        setStatus("ready");
+      })
+      .catch((err) => {
+        console.error("Failed to load the live menu for printing:", err);
+        if (active) setStatus("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [loadId]);
+
+  const reload = () => {
+    setStatus("loading");
+    setLayout(null);
+    setLoadId((n) => n + 1);
+  };
+
+  const sections = useMemo(() => buildSections(items), [items]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
@@ -162,11 +337,15 @@ export function PrintableMenu({
   }, [onClose]);
 
   const overlay = (
-    <div className="pm-overlay" role="dialog" aria-modal="true" aria-label="Printable menu">
-      <div className="pm-toolbar">
-        <button type="button" className="pm-btn pm-btn-primary" onClick={() => window.print()}>
+    <div className="cm-overlay" role="dialog" aria-modal="true" aria-label="Menú imprimible">
+      <div className="pm-toolbar cm-toolbar">
+        <button type="button" className="pm-btn pm-btn-primary" onClick={() => window.print()} disabled={status !== "ready" || !layout}>
           <Printer size={16} />
           Imprimir
+        </button>
+        <button type="button" className="pm-btn" onClick={reload} disabled={status === "loading"}>
+          <RefreshCw size={16} />
+          Actualizar
         </button>
         <button type="button" className="pm-btn" onClick={onClose} aria-label="Cerrar">
           <X size={16} />
@@ -174,38 +353,24 @@ export function PrintableMenu({
         </button>
       </div>
 
-      <div className="pm-scroll">
-        {pages.map((pageCategories) => (
-          <div className="pm-page" key={pageCategories.map(({ category }) => category).join("|")}>
-            <div className="pm-frame">
-              <BrandHeader />
-              <div className="pm-pagehead">
-                <Flourish />
-                <h1 className="pm-pagetitle">MENU</h1>
-                <Flourish flip />
-              </div>
-
-              <CoralSprig className="pm-accent pm-accent-tl" />
-              <WaveAccent className="pm-accent pm-accent-wave" />
-              {pageCategories.map(({ category, items: categoryItems }) => (
-                <SectionBlock
-                  key={category}
-                  title={category.toLocaleUpperCase("es")}
-                  items={categoryItems}
-                  showDescription={category.toLocaleLowerCase("es") === "combos"}
-                />
-              ))}
-
-              <div className="pm-footer">
-                <span className="pm-rule" />
-                <span className="pm-footer-text">Precios en MXN</span>
-                <span className="pm-rule" />
-              </div>
-              <WaveBand />
-            </div>
-          </div>
-        ))}
+      <div className="cm-info">
+        {status === "loading" && <p>Cargando el menú en vivo...</p>}
+        {status === "error" && <p className="cm-info-error">No se pudo cargar el menú en vivo. Revisa la conexión y presiona Actualizar.</p>}
+        {status === "ready" && layout && (
+          <p>
+            {layout.format === "bifold" ? "Díptico" : "Tríptico"} · {items.length} platillos disponibles
+            {loadedAt && ` · datos en vivo de las ${loadedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
+            {" · "}Imprime en carta horizontal, a doble cara, volteando por el borde corto.
+          </p>
+        )}
+        {status === "ready" && layout?.overflow && (
+          <p className="cm-info-error">
+            <TriangleAlert size={14} /> El menú no cabe en un tríptico; los paneles extra se imprimen en otra hoja.
+          </p>
+        )}
       </div>
+
+      {status === "ready" && <BrochureSheets key={loadId} sections={sections} onLayout={setLayout} />}
     </div>
   );
 

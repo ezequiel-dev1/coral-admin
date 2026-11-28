@@ -198,11 +198,15 @@ export type ModifierGroup = {
 
 export type MenuItemInput = Omit<MenuItem, "id" | "uberSyncedAt" | "uberSyncHash">;
 
-export async function fetchMenuItems(): Promise<MenuItem[]> {
+/** Pass `{ allowCache: false }` when stale data is not acceptable (e.g. printing the menu). */
+type FetchOptions = { allowCache?: boolean };
+
+export async function fetchMenuItems({ allowCache = true }: FetchOptions = {}): Promise<MenuItem[]> {
   try {
     const result = await (await getClient()).send(new ScanCommand({ TableName: TABLES.menuItems }));
     return cacheValue("menu-items", (result.Items || []) as MenuItem[]).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   } catch (error) {
+    if (!allowCache) throw error;
     const cached = cachedValue<MenuItem[]>("menu-items");
     // Wi-Fi can stay connected to the router while its WAN is down, leaving
     // navigator.onLine true. A usable local snapshot is still preferable.
@@ -288,11 +292,17 @@ export async function deleteMenuItem(id: string): Promise<void> {
 
 // --- Menu Ingredients ---
 
+export type IngredientUnitType = "kg" | "lt" | "units";
+export const INGREDIENT_UNIT_TYPES: IngredientUnitType[] = ["kg", "lt", "units"];
+
 export type MenuIngredient = {
   id: string;
   name: string;
   category: string;
-  percentage: string;
+  /** How much one purchase unit holds, e.g. 1 for "1 kg" (up to 3 decimals). Replaces the old free-text "percentage". */
+  unitSize: number | null;
+  /** What unitSize is measured in. Empty when unknown. */
+  unitType: IngredientUnitType | "";
   price: number | null;
   available: boolean;
   notes: string;
@@ -300,21 +310,51 @@ export type MenuIngredient = {
 
 export type MenuIngredientInput = Omit<MenuIngredient, "id">;
 
-export type RecipeLine = { ingredientId?: string; ingredientName: string; quantity: string; unit: string };
-export type Recipe = { id: string; name: string; category: "main" | "supplement"; menuItemId?: string; /** Supplement recipes used by this main dish, such as sauces. */ supplementRecipeIds?: string[]; yield?: string; lines: RecipeLine[]; notes?: string };
+/** Amount used in a recipe, rounded to 3 decimals. Older records may hold a free-text string. */
+export type RecipeAmount = { quantity: number | string; unit: string };
+export type RecipeLine = { ingredientId?: string; ingredientName: string } & RecipeAmount;
+export type Recipe = { id: string; name: string; category: "main" | "supplement"; menuItemId?: string; /** Supplement recipes used by this main dish, such as sauces. */ supplementRecipeIds?: string[]; /** Amount of each linked supplement, keyed by supplement recipe id. */ supplementAmounts?: Record<string, RecipeAmount>; yield?: string; lines: RecipeLine[]; notes?: string };
 export type RecipeInput = Omit<Recipe, "id">;
 export async function fetchRecipes(): Promise<Recipe[]> { const r = await (await getClient()).send(new ScanCommand({ TableName: TABLES.recipes })); return (r.Items || []) as Recipe[]; }
 export async function createRecipe(recipe: RecipeInput): Promise<Recipe> { const record = { id: `recipe-${Date.now()}`, ...recipe }; await (await getClient()).send(new PutCommand({ TableName: TABLES.recipes, Item: record })); return record; }
 export async function updateRecipe(id: string, recipe: RecipeInput): Promise<void> { await (await getClient()).send(new PutCommand({ TableName: TABLES.recipes, Item: { id, ...recipe } })); }
 export async function deleteRecipe(id: string): Promise<void> { await (await getClient()).send(new DeleteCommand({ TableName: TABLES.recipes, Key: { id } })); }
 
-export async function fetchMenuIngredients(): Promise<MenuIngredient[]> {
+/**
+ * Reads an old free-text "percentage" such as "1kg", "0.510kg", "500 g" or "1" into a size and type.
+ * Grams and millilitres are converted to kg and lt. Anything unrecognised gives an empty result.
+ */
+export function parseLegacyUnit(text: string): { unitSize: number | null; unitType: IngredientUnitType | "" } {
+  const m = text.trim().toLowerCase().replace(",", ".").match(/^(\d+(?:\.\d+)?)\s*([a-z]*)\.?$/);
+  if (!m) return { unitSize: null, unitType: "" };
+  const size = Number(m[1]);
+  const unit = m[2];
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  if (["kg", "kgs", "kilo", "kilos"].includes(unit)) return { unitSize: round(size), unitType: "kg" };
+  if (["g", "gr", "grs", "gramos"].includes(unit)) return { unitSize: round(size / 1000), unitType: "kg" };
+  if (["l", "lt", "lts", "litro", "litros"].includes(unit)) return { unitSize: round(size), unitType: "lt" };
+  if (["ml"].includes(unit)) return { unitSize: round(size / 1000), unitType: "lt" };
+  if (["pz", "pza", "pzas", "pieza", "piezas", "u", "un", "unit", "units", "unidad", "unidades"].includes(unit)) return { unitSize: round(size), unitType: "units" };
+  return { unitSize: round(size), unitType: "" };
+}
+
+/** Fills unitSize/unitType for records (or cached copies) still holding the old "percentage" text. */
+function normalizeIngredient(raw: MenuIngredient & { percentage?: string }): MenuIngredient {
+  const { percentage, ...rest } = raw;
+  if (rest.unitSize !== undefined && rest.unitSize !== null) return { ...rest, unitType: rest.unitType ?? "" };
+  if (percentage) return { ...rest, ...parseLegacyUnit(percentage) };
+  return { ...rest, unitSize: null, unitType: rest.unitType ?? "" };
+}
+
+export async function fetchMenuIngredients({ allowCache = true }: FetchOptions = {}): Promise<MenuIngredient[]> {
   try {
     const result = await (await getClient()).send(new ScanCommand({ TableName: TABLES.menuIngredients }));
-    return cacheValue("menu-ingredients", (result.Items || []) as MenuIngredient[]).sort((a, b) => a.name.localeCompare(b.name));
+    const items = ((result.Items || []) as MenuIngredient[]).map(normalizeIngredient);
+    return cacheValue("menu-ingredients", items).sort((a, b) => a.name.localeCompare(b.name));
   } catch (error) {
+    if (!allowCache) throw error;
     const cached = cachedValue<MenuIngredient[]>("menu-ingredients");
-    if (cached) return cached.sort((a, b) => a.name.localeCompare(b.name));
+    if (cached) return cached.map(normalizeIngredient).sort((a, b) => a.name.localeCompare(b.name));
     throw error;
   }
 }
@@ -338,12 +378,15 @@ export async function updateMenuIngredient(id: string, item: MenuIngredientInput
     new UpdateCommand({
       TableName: TABLES.menuIngredients,
       Key: { id },
-      UpdateExpression: "SET #n = :name, category = :category, percentage = :percentage, price = :price, available = :available, notes = :notes",
+      // REMOVE percentage: it is replaced by unitSize/unitType.
+      UpdateExpression:
+        "SET #n = :name, category = :category, unitSize = :unitSize, unitType = :unitType, price = :price, available = :available, notes = :notes REMOVE percentage",
       ExpressionAttributeNames: { "#n": "name" },
       ExpressionAttributeValues: {
         ":name": item.name,
         ":category": item.category,
-        ":percentage": item.percentage,
+        ":unitSize": item.unitSize,
+        ":unitType": item.unitType,
         ":price": item.price,
         ":available": item.available,
         ":notes": item.notes,
@@ -1477,6 +1520,55 @@ export async function updateEmployee(employee: Employee): Promise<void> {
 export async function deleteEmployee(id: string): Promise<void> {
   const docClient = await getClient();
   await docClient.send(new DeleteCommand({ TableName: TABLES.employees, Key: { id } }));
+}
+
+export type AssetCategory = "kitchenFurniture" | "diningFurniture" | "utensil" | "consumable";
+
+/** A company asset (equipment, utensils, consumables). total = quantity * unitPrice. */
+export type Asset = {
+  id: string;
+  createdAt: string;
+  description: string;
+  quantity: number;
+  unit: string;
+  category: AssetCategory;
+  unitPrice: number;
+  total: number;
+  /** Tax included in total, as a fraction (0.08 = 8% IVA). Absent when no tax was applied. */
+  taxRate?: number;
+};
+
+export type AssetInput = Omit<Asset, "id" | "createdAt">;
+
+export async function fetchAssets(): Promise<Asset[]> {
+  const docClient = await getClient();
+  const items: Asset[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const result = await docClient.send(new ScanCommand({ TableName: TABLES.assets, ExclusiveStartKey: startKey }));
+    items.push(...((result.Items || []) as Asset[]));
+    startKey = result.LastEvaluatedKey;
+  } while (startKey);
+  return items.sort((a, b) => a.description.localeCompare(b.description));
+}
+
+export async function createAsset(input: AssetInput): Promise<Asset> {
+  const docClient = await getClient();
+  const record: Asset = { id: `asset-${Date.now()}`, createdAt: new Date().toISOString(), ...input };
+  await docClient.send(new PutCommand({ TableName: TABLES.assets, Item: record }));
+  return record;
+}
+
+export async function updateAsset(asset: Asset): Promise<void> {
+  const docClient = await getClient();
+  await docClient.send(
+    new PutCommand({ TableName: TABLES.assets, Item: asset, ConditionExpression: "attribute_exists(id)" })
+  );
+}
+
+export async function deleteAsset(id: string): Promise<void> {
+  const docClient = await getClient();
+  await docClient.send(new DeleteCommand({ TableName: TABLES.assets, Key: { id } }));
 }
 
 /**

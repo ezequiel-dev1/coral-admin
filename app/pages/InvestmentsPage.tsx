@@ -19,8 +19,8 @@ export function InvestmentsPage() {
 
   const columns: ColumnDef<Investment, unknown>[] = useMemo(() => [
     { accessorKey: "date", header: t("investments.startDate"), size: 130 },
-    { accessorKey: "investor", header: t("investments.investor"), size: 140 },
-    { accessorKey: "category", header: t("investments.category"), size: 180 },
+    { accessorKey: "investor", header: t("investments.investor"), size: 140, meta: { filterVariant: "checkbox" } },
+    { accessorKey: "category", header: t("investments.category"), size: 180, meta: { filterVariant: "checkbox" } },
     {
       accessorKey: "amount",
       header: t("investments.invested"),

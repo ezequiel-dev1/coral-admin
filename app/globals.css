@@ -39,11 +39,78 @@
 
 .employees-mobile-list{display:none}
 .menu-items-mobile-list{display:none}
+.assets-mobile-list{display:none}
+.recipes-mobile-list{display:none}
+.ingredients-mobile-list{display:none}
+/* Recipe dialog: supplement/ingredient checklist with an amount + unit per selected row. */
+.recipe-picker{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 12px;max-height:18rem;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px}
+.recipe-amount{position:relative}
+.recipe-amount input{padding-right:22px}
+.recipe-amount-steps{position:absolute;top:1px;right:1px;bottom:1px;display:flex;flex-direction:column;width:18px;border-left:1px solid var(--input);border-radius:0 7px 7px 0;overflow:hidden}
+.recipe-amount-steps button{flex:1;display:grid;place-items:center;padding:0;border:0;background:transparent;color:var(--text-muted);cursor:pointer}
+.recipe-amount-steps button+button{border-top:1px solid var(--input)}
+.recipe-amount-steps button:hover{background:var(--row-hover);color:var(--ink)}
+.recipe-picker-row{display:grid;grid-template-columns:minmax(0,1fr) 6.5rem auto;align-items:center;gap:6px;min-height:40px;padding:4px 6px;border-radius:6px}
+.recipe-unit-group{display:inline-flex;height:32px;border:1px solid var(--input);border-radius:8px;overflow:hidden}
+.recipe-unit-group[aria-invalid=true]{border-color:#c94e35}
+.recipe-unit-option{display:flex;align-items:center;padding:0 10px;font-size:13px;cursor:pointer;user-select:none;color:var(--text-muted)}
+.recipe-unit-option+.recipe-unit-option{border-left:1px solid var(--input)}
+.recipe-unit-option input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.recipe-unit-option.is-checked{background:#3D4F9B;color:#fff}
+.recipe-unit-option:focus-within{outline:2px solid #3D4F9B;outline-offset:-2px}
+.recipe-picker-row.is-selected{background:var(--row-hover)}
+.recipe-picker-row:not(.is-selected) .recipe-picker-name{grid-column:1 / -1}
+.recipe-picker-name{display:flex;align-items:center;gap:8px;min-width:0;cursor:pointer;font-size:14px}
+.recipe-picker-name input{flex:0 0 auto}
+.recipe-picker-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.recipe-picker-row [aria-invalid=true]{border-color:#c94e35}
+.recipe-picker-empty{grid-column:1 / -1;margin:0;padding:12px;color:var(--text-muted);font-size:13px;text-align:center}
+/* Recipes cards: see the max-width 1023px block below. */
+.asset-total{display:inline-flex;flex-direction:column;line-height:1.2}
+.asset-tax-note{display:block;color:var(--text-muted);font-size:11px;font-weight:400}
 .menu-items-page-header>.menu-items-mobile-toolbar{display:none !important}
-@media (max-width: 700px){
+/* Cards instead of grids below 1024px (phones and small/portrait tablets). */
+@media (max-width: 1023px){
   .employees-desktop-grid{display:none}
+  .assets-desktop-grid{display:none}
+  .recipes-desktop-grid{display:none}
+  .ingredients-desktop-grid{display:none}
+  .ingredients-page-header{flex-direction:column;align-items:flex-start;gap:12px}
+  .ingredients-page-header .ingredients-page-actions{align-self:flex-end;margin-left:auto}
+  .ingredients-mobile-list{display:grid;gap:12px}
+  .ingredients-mobile-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+  .ingredients-mobile-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  .ingredients-mobile-empty{margin:0;padding:28px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text-muted);text-align:center;font-size:14px}
+  .ingredient-mobile-card{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .ingredient-mobile-card-editing{gap:12px;border-color:#3D4F9B;box-shadow:0 0 0 1px #3D4F9B}
+  .ingredient-mobile-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .ingredient-mobile-card-head h2{margin:0;font:600 16px/1.25 "Helvetica Neue",Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+  .ingredient-mobile-details{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:0}
+  .ingredient-mobile-details div{min-width:0}
+  .ingredient-mobile-details .ingredient-mobile-wide{grid-column:1 / -1}
+  .ingredient-mobile-details dt{margin-bottom:3px;color:var(--text-muted);font-size:11px}
+  .ingredient-mobile-details dd{margin:0;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+  .ingredient-mobile-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+  .ingredient-mobile-actions button{height:38px;font-size:12px;justify-content:center}
+  .ingredient-mobile-delete{color:#c94e35}
+  .ingredient-mobile-actions.ingredient-mobile-icon-actions{display:flex;justify-content:flex-end;gap:8px}
+  .ingredient-mobile-actions.ingredient-mobile-icon-actions button{width:38px;height:38px}
+  .recipes-mobile-list{display:grid;gap:12px}
+  .recipes-mobile-summary{display:flex;flex-wrap:wrap;gap:4px 16px;margin:0;color:var(--text-muted);font-size:13px}
+  .recipes-mobile-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  .recipes-mobile-empty{margin:0;padding:28px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text-muted);text-align:center;font-size:14px}
+  .recipe-mobile-card{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .recipe-mobile-card h2{margin:0;font:600 16px/1.25 "Helvetica Neue",Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+  .recipe-mobile-details{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0}
+  .recipe-mobile-details div{min-width:0}
+  .recipe-mobile-details .recipe-mobile-wide{grid-column:1 / -1}
+  .recipe-mobile-details dt{margin-bottom:3px;color:var(--text-muted);font-size:11px}
+  .recipe-mobile-details dd{margin:0;font-size:14px;font-weight:500;overflow-wrap:anywhere}
+  .recipe-mobile-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+  .recipe-mobile-actions button{height:38px;font-size:12px;justify-content:center}
+  .recipe-mobile-delete{color:#c94e35}
   .employees-mobile-list{display:grid;gap:12px}
-  .employees-mobile-cards{display:grid;gap:12px}
+  .employees-mobile-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
   .employees-mobile-empty{margin:0;padding:28px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text-muted);text-align:center;font-size:14px}
   .employee-mobile-card{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
   .employee-mobile-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
@@ -60,7 +127,7 @@
   .menu-items-desktop-toolbar{display:none !important}
   .menu-items-page-header>.menu-items-mobile-toolbar{display:flex !important;flex-direction:row !important}
   .menu-items-mobile-list{display:grid;gap:12px}
-  .menu-items-mobile-cards{display:grid;gap:12px}
+  .menu-items-mobile-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
   .menu-items-mobile-empty{margin:0;padding:28px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text-muted);text-align:center;font-size:14px}
   .menu-item-mobile-card{display:grid;gap:13px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
   .menu-item-mobile-card-head{display:flex;align-items:flex-start;gap:12px}
@@ -81,6 +148,24 @@
   .menu-item-mobile-details dd{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:500}
   .menu-item-mobile-details .menu-item-mobile-ingredients{grid-column:1 / -1}
   .menu-item-mobile-delete{color:#c94e35}
+  .assets-mobile-list{display:grid;gap:12px}
+  .assets-mobile-filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+  .assets-mobile-total{margin:0;text-align:right;font-size:14px}
+  .assets-mobile-cards{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  .assets-mobile-empty{margin:0;padding:28px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text-muted);text-align:center;font-size:14px}
+  .asset-mobile-card{display:grid;gap:14px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .asset-mobile-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+  .asset-mobile-card-head h2{margin:0;font:600 16px/1.25 "Helvetica Neue",Helvetica,Arial,sans-serif;overflow-wrap:anywhere}
+  .asset-mobile-details{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin:0}
+  .asset-mobile-details div{min-width:0}
+  .asset-mobile-details dt{margin-bottom:3px;color:var(--text-muted);font-size:11px}
+  .asset-mobile-details dd{margin:0;font-size:14px;font-weight:500}
+  .asset-mobile-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;border-top:1px solid var(--line);padding-top:12px}
+  .asset-mobile-actions button{height:38px;font-size:12px;justify-content:center}
+  .asset-mobile-delete{color:#c94e35}
+  .asset-mobile-card-editing{gap:12px;border-color:#3D4F9B;box-shadow:0 0 0 1px #3D4F9B}
+  .asset-inline-total{margin:0;font-size:14px;color:var(--text-muted)}
+  .asset-inline-total strong{color:var(--ink)}
 }
 .menu-item-mobile-actions-dialog{max-width:calc(100% - 2rem)}
 .menu-item-mobile-action-list{display:grid;gap:8px}
@@ -576,4 +661,58 @@
   .pr-overlay .pm-scroll{display:block;padding:0;gap:0}
   .pr-sheet{width:100%;min-height:0;height:auto;padding:0;box-shadow:none;break-inside:avoid;page-break-inside:avoid;break-after:auto;page-break-after:auto}
   .pr-sheet + .pr-sheet{break-before:page;page-break-before:always}
+}
+/* ============================================================
+   Printable menu brochure (Coral brand). One sheet = Letter landscape (11in x 8.5in),
+   split into 2 (bifold) or 3 (trifold) panels. All panel sizes are in em so the
+   panel font size (set inline by PrintableMenu.tsx) scales the whole design.
+   PANEL_HEIGHT / FORMATS in PrintableMenu.tsx must match these sizes.
+   ============================================================ */
+.cm-overlay{position:fixed;inset:0;z-index:100;background:#1f2533;overflow:auto;display:flex;flex-direction:column;align-items:center}
+.cm-info{align-self:stretch;padding:10px 16px 0;color:#d9dce6;font:400 13px/1.4 "Helvetica Neue",Helvetica,Arial,sans-serif;text-align:center}
+.cm-info p{margin:0 0 4px}
+.cm-info-error{display:inline-flex;align-items:center;gap:6px;color:#f3a58c}
+.cm-scroll{display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 16px 56px}
+.cm-sheet-group{display:flex;flex-direction:column;align-items:center;gap:10px}
+.cm-sheet-label{margin-top:14px;color:#aab1c4;font:600 12px "Helvetica Neue",Arial,sans-serif;letter-spacing:.12em;text-transform:uppercase}
+.cm-measure{position:absolute;left:-10000px;top:0;visibility:hidden;pointer-events:none}
+.cm-sheet{page:coral-brochure;display:grid;flex:0 0 auto;width:1056px;height:816px;box-shadow:0 10px 40px rgba(0,0,0,.45);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cm-sheet-bifold{grid-template-columns:repeat(2,1fr)}
+.cm-sheet-trifold{grid-template-columns:repeat(3,1fr)}
+.cm-panel{position:relative;box-sizing:border-box;min-width:0;height:816px;overflow:hidden;background:#3652a4;color:#f2efea;font-family:"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.cm-measure .cm-panel{height:auto}
+/* Fold guides on screen only. */
+.cm-sheet .cm-panel+.cm-panel{box-shadow:inset 1px 0 0 rgba(255,255,255,.18)}
+.cm-panel-menu{padding:1.63em 2.22em 2.52em}
+.cm-header-logo{position:relative;display:block;width:6.8em;height:auto;margin:0 auto 1.04em}
+.cm-section{position:relative;margin:0 0 .6em}
+.cm-section-title{display:flex;align-items:center;gap:.44em;margin:0 0 .15em;font:400 1.556em/1.05 Georgia,"Times New Roman",serif;color:#f07f5e;letter-spacing:.01em}
+.cm-section-title::after{content:"";flex:1;height:0;margin-top:.1em;border-top:.096em solid #f07f5e}
+.cm-items{list-style:none;margin:0;padding:0 0 0 1.11em}
+.cm-item{margin:0 0 .22em;break-inside:avoid}
+.cm-item-line{display:flex;align-items:baseline;gap:.22em;font-size:1em;line-height:1.35;font-weight:300}
+.cm-item-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cm-leader{flex:1;min-width:.9em;border-bottom:.1em dotted rgba(242,239,234,.85);transform:translateY(-.22em)}
+.cm-item-price{white-space:nowrap;font-weight:400}
+.cm-item-featured .cm-item-name{font-weight:700}
+.cm-item-desc{margin:0 0 .3em;font-size:.63em;line-height:1.35;font-weight:400;opacity:.95}
+.cm-corner-sprig{position:absolute;right:1.93em;bottom:.9em;width:4em;height:auto}
+.cm-watermark{position:absolute;left:-3em;bottom:-3.7em;width:18.5em;height:auto;opacity:.07;transform:rotate(8deg);pointer-events:none}
+.cm-panel-menu .cm-watermark{left:-4.4em;bottom:-3em;width:14.8em}
+.cm-cover-logo{position:absolute;left:50%;top:19%;width:53%;height:auto;transform:translateX(-50%)}
+.cm-cover-title{position:absolute;right:2.67em;top:71%;font:700 2.8em/1 Georgia,"Times New Roman",serif;letter-spacing:.22em;color:#fff}
+.cm-panel-brand{display:flex;align-items:center;justify-content:center}
+.cm-brand-logo{position:relative;width:38%;height:auto}
+@page coral-brochure{size:11in 8.5in;margin:0}
+@media print{
+  body:has(.cm-overlay) > *:not(.cm-overlay){display:none !important}
+  html:has(.cm-overlay),body:has(.cm-overlay){width:auto !important;height:auto !important;overflow:visible !important;background:#3652a4 !important}
+  .cm-overlay,.cm-overlay *{visibility:visible !important}
+  .cm-overlay{position:static !important;inset:auto !important;overflow:visible !important;background:none !important;display:block !important}
+  .cm-toolbar,.cm-info,.cm-measure,.cm-sheet-label{display:none !important}
+  .cm-scroll,.cm-sheet-group{display:block;padding:0;gap:0}
+  .cm-sheet{width:11in;height:8.5in;box-shadow:none;margin:0;break-after:page;page-break-after:always}
+  .cm-scroll > :last-child .cm-sheet,.cm-scroll > .cm-sheet:last-child{break-after:auto;page-break-after:auto}
+  .cm-panel{height:8.5in}
+  .cm-sheet .cm-panel+.cm-panel{box-shadow:none}
 }
