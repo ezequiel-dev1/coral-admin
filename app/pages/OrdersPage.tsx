@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "../i18n/LanguageProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { Badge } from "@/components/ui/badge";
@@ -32,6 +32,7 @@ import {
   Split,
   UtensilsCrossed,
   Bike,
+  Camera,
   History,
   XCircle,
 } from "lucide-react";
@@ -136,6 +137,7 @@ export function OrdersPage() {
   const [uberEatsEnabled, setUberEatsEnabled] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("active");
+  const [ordersTab, setOrdersTab] = useState<"orders" | "platform">("orders");
   const [editing, setEditing] = useState<Order | null>(null);
   const [editingIsNew, setEditingIsNew] = useState(false);
   const [editingItemsOnly, setEditingItemsOnly] = useState(false);
@@ -409,6 +411,15 @@ export function OrdersPage() {
   }
 
   const filters: Filter[] = ["active", "held", "paid", "cancelled"];
+  if (ordersTab === "platform") {
+    return (
+      <>
+        <section className="hero-row"><div><h1>{t("orders.title")}</h1><p className="subhead">{t("orders.platform.subtitle")}</p></div></section>
+        <OrdersTabs active={ordersTab} onChange={setOrdersTab} t={t} />
+        <PlatformTicketsPanel menuItems={menuItems} server={server} onSent={load} t={t} />
+      </>
+    );
+  }
   return (
     <>
       <section className="hero-row">
@@ -426,6 +437,7 @@ export function OrdersPage() {
         </div>
       </section>
 
+      <OrdersTabs active={ordersTab} onChange={setOrdersTab} t={t} />
       <div className="mb-3 flex flex-wrap gap-2">
         {filters.map((f) => (
           <button
@@ -642,6 +654,107 @@ export function OrdersPage() {
       )}
     </>
   );
+}
+
+function OrdersTabs({ active, onChange, t }: { active: "orders" | "platform"; onChange: (tab: "orders" | "platform") => void; t: T }) {
+  return <div className="mb-4 flex gap-2 border-b border-input" role="tablist" aria-label="Order views">
+    <button role="tab" aria-selected={active === "orders"} onClick={() => onChange("orders")} className={`px-3 py-2 text-sm font-medium ${active === "orders" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}>{t("orders.title")}</button>
+    <button role="tab" aria-selected={active === "platform"} onClick={() => onChange("platform")} className={`flex items-center gap-1 px-3 py-2 text-sm font-medium ${active === "platform" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}><Camera size={15} /> {t("orders.platform.tab")}</button>
+  </div>;
+}
+
+type TicketLine = { menuItemId: string; quantity: number; source: string };
+
+function normalizeTicketText(value: string) {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function matchTicketLines(text: string, menuItems: MenuItem[]): TicketLine[] {
+  const matches = new Map<string, TicketLine>();
+  for (const source of text.split("\n")) {
+    const sourceText = normalizeTicketText(source);
+    if (!sourceText) continue;
+    const quantity = Number(sourceText.match(/^(\d+)\s*(?:x|\b)/)?.[1] ?? 1);
+    let best: MenuItem | undefined;
+    let bestScore = 0;
+    for (const item of menuItems) {
+      const name = normalizeTicketText(item.name);
+      if (!name) continue;
+      const tokens = name.split(" ");
+      const score = sourceText.includes(name) ? 1 : tokens.filter((word) => word.length > 2 && sourceText.includes(word)).length / tokens.length;
+      if (score > bestScore) { best = item; bestScore = score; }
+    }
+    if (best && bestScore >= 0.6) {
+      const current = matches.get(best.id);
+      matches.set(best.id, { menuItemId: best.id, quantity: (current?.quantity ?? 0) + Math.max(1, quantity), source });
+    }
+  }
+  return Array.from(matches.values());
+}
+
+function PlatformTicketsPanel({ menuItems, server, onSent, t }: { menuItems: MenuItem[]; server: string; onSent: () => Promise<void>; t: T }) {
+  const [open, setOpen] = useState(false);
+  const [platform, setPlatform] = useState<"uber-eats" | "didi">("uber-eats");
+  const [text, setText] = useState("");
+  const [lines, setLines] = useState<TicketLine[]>([]);
+  const [error, setError] = useState("");
+  const [reading, setReading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const video = useRef<HTMLVideoElement>(null);
+  const stream = useRef<MediaStream | null>(null);
+
+  function stopCamera() { stream.current?.getTracks().forEach((track) => track.stop()); stream.current = null; }
+  async function startCamera() {
+    setError("");
+    try {
+      stopCamera();
+      stream.current = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+      if (video.current) { video.current.srcObject = stream.current; await video.current.play(); }
+    } catch { setError(t("orders.platform.cameraUnavailable")); }
+  }
+  async function interpret(file: File) {
+    setReading(true); setError("");
+    try {
+      const form = new FormData(); form.append("image", file);
+      const response = await authedFetch("/api/platform-tickets/interpret", { method: "POST", body: form });
+      const body = await response.json() as { text?: string; error?: string };
+      if (!response.ok || !body.text) throw new Error(body.error || t("orders.platform.readFailed"));
+      setText(body.text); setLines(matchTicketLines(body.text, menuItems)); stopCamera();
+    } catch (err) { setError(err instanceof Error ? err.message : t("orders.platform.readFailed")); }
+    finally { setReading(false); }
+  }
+  async function snapshot() {
+    const source = video.current;
+    if (!source?.videoWidth) return setError(t("orders.platform.waitForCamera"));
+    const canvas = document.createElement("canvas"); canvas.width = source.videoWidth; canvas.height = source.videoHeight;
+    canvas.getContext("2d")?.drawImage(source, 0, 0);
+    canvas.toBlob((blob) => { if (blob) void interpret(new File([blob], "platform-ticket.jpg", { type: "image/jpeg" })); }, "image/jpeg", 0.92);
+  }
+  async function sendToKitchen() {
+    if (!lines.length) return setError(t("orders.platform.matchRequired"));
+    setSending(true); setError("");
+    try {
+      const items = lines.map((line) => {
+        const item = menuItems.find((candidate) => candidate.id === line.menuItemId)!;
+        return { lineId: newLineId(), menuItemId: item.id, name: item.name, unitPrice: parsePrice(item.price), basePrice: parsePrice(item.price), quantity: Math.max(1, line.quantity), modifiers: [] };
+      });
+      const order = withTotals({ ...blankOrder("takeout", TAKEOUT_LABEL, server), id: `platform-${crypto.randomUUID()}`, source: "platform-ticket", platform, platformTicketText: text, customerName: platform === "uber-eats" ? "Uber Eats" : "DiDi Food", items, status: "paid", paymentMethod: "other", paidAt: new Date().toISOString(), notes: `${platform === "uber-eats" ? "Uber Eats" : "DiDi Food"} ticket` });
+      const saved = await saveOrder(order);
+      const response = await authedFetch(`/api/pos/v1/orders/${encodeURIComponent(saved.id)}/print-jobs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientRequestId: crypto.randomUUID(), destination: "kitchen" }) });
+      if (!response.ok) throw new Error(t("orders.platform.queueFailed"));
+      stopCamera(); setOpen(false); setText(""); setLines([]); await onSent();
+    } catch (err) { setError(err instanceof Error ? err.message : t("orders.platform.sendFailed")); }
+    finally { setSending(false); }
+  }
+  return <section className="rounded-xl border border-input bg-[var(--surface)] p-5">
+    <h2 className="text-lg font-semibold">{t("orders.platform.title")}</h2><p className="mt-1 text-sm text-[var(--text-muted)]">{t("orders.platform.description")}</p>
+    <Button className="mt-4" onClick={() => { setOpen(true); requestAnimationFrame(() => void startCamera()); }}><Camera size={16} /> {t("orders.platform.capture")}</Button>
+    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) stopCamera(); }}><DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>{t("orders.platform.captureTitle")}</DialogTitle></DialogHeader>
+      {!text ? <div className="grid gap-3"><div className="flex gap-2"><Button variant={platform === "uber-eats" ? "default" : "outline"} onClick={() => setPlatform("uber-eats")}>Uber Eats</Button><Button variant={platform === "didi" ? "default" : "outline"} onClick={() => setPlatform("didi")}>DiDi Food</Button></div><video ref={video} className="max-h-80 w-full rounded-lg bg-black object-contain" playsInline muted /><div className="flex flex-wrap gap-2"><Button onClick={snapshot} disabled={reading}>{reading ? <Loader2 className="animate-spin" size={15} /> : <Camera size={15} />} {t("orders.platform.snapshot")}</Button><Button variant="outline" onClick={() => void startCamera()}>{t("orders.platform.restartCamera")}</Button><label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-sm font-medium">{t("orders.platform.choosePhoto")}<input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { const file = event.target.files?.[0]; if (file) void interpret(file); }} /></label></div></div>
+      : <div className="grid gap-4"><div><Label>{t("orders.platform.recognizedText")}</Label><textarea className={`${textareaClass} mt-1 min-h-28`} value={text} onChange={(event) => { setText(event.target.value); setLines(matchTicketLines(event.target.value, menuItems)); }} /></div><div><Label>{t("orders.platform.reviewItems")}</Label><div className="mt-1 grid gap-2">{lines.map((line, index) => <div key={`${line.menuItemId}-${index}`} className="flex gap-2"><Input className="w-16" type="number" min="1" value={line.quantity} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, quantity: Math.max(1, Number(event.target.value) || 1) } : candidate))} /><select className={`${selectClass} flex-1`} value={line.menuItemId} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, menuItemId: event.target.value } : candidate))}>{menuItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><Button variant="outline" size="sm" onClick={() => setLines((current) => current.filter((_, i) => i !== index))}>{t("orders.platform.remove")}</Button></div>)}</div><Button className="mt-2" variant="outline" size="sm" onClick={() => setLines((current) => [...current, { menuItemId: menuItems[0]?.id ?? "", quantity: 1, source: "manual" }])} disabled={!menuItems.length}>{t("orders.platform.addMenuItem")}</Button></div></div>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}<DialogFooter><Button variant="outline" onClick={() => { stopCamera(); setOpen(false); }}>{t("orders.platform.cancel")}</Button>{text && <Button onClick={() => void sendToKitchen()} disabled={sending || !lines.length}>{sending ? <Loader2 className="animate-spin" size={15} /> : <Printer size={15} />} {t("orders.platform.queueKitchen")}</Button>}</DialogFooter>
+    </DialogContent></Dialog>
+  </section>;
 }
 
 function AuditDetails({ details }: { details: Record<string, unknown> }) {

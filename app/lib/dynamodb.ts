@@ -540,7 +540,7 @@ export type OrderStatus = "open" | "paid" | "cancelled" | "held";
 export type ServiceType = "dine-in" | "takeout";
 
 /** Where an order originated. Marketplace orders are already paid by Uber. */
-export type OrderSource = "pos" | "uber-eats";
+export type OrderSource = "pos" | "uber-eats" | "platform-ticket";
 export type UberWorkflowStatus = "new" | "preparing" | "completed";
 
 export type PaymentMethod = "cash" | "card" | "transfer" | "other";
@@ -580,6 +580,10 @@ export type Order = {
   // --- Order module ---
   serviceType?: ServiceType;
   source?: OrderSource;
+  /** Name shown by the marketplace tablet (for example Uber Eats or DiDi Food). */
+  platform?: "uber-eats" | "didi";
+  /** Text recognized from the platform tablet, retained with the order for review. */
+  platformTicketText?: string;
   /** Marketplace order UUID, used to make webhook delivery idempotent. */
   uberOrderId?: string;
   uberDisplayId?: string;

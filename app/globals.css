@@ -716,3 +716,12 @@
   .cm-panel{height:8.5in}
   .cm-sheet .cm-panel+.cm-panel{box-shadow:none}
 }
+
+/* Top bar icon buttons: indigo background, salmon icon (matches sidebar) */
+.topbar .theme-toggle,
+.topbar .top-actions [data-slot="button"],
+.topbar .sidebar-toggle{background:#3D4F9B !important;border:0 !important;color:#E48664 !important;border-radius:7px}
+.topbar .theme-toggle:hover,
+.topbar .top-actions [data-slot="button"]:hover,
+.topbar .sidebar-toggle:hover{background:#4d60a8 !important;color:#E48664 !important}
+.topbar .notification-count{background:#E48664;color:#fff}

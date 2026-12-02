@@ -36,6 +36,7 @@ locals {
     "POST /api/feedback"                               = false
     "GET /api/feedback"                                = true
     "GET /api/card-present"                            = true
+    "POST /api/platform-tickets/interpret"             = true
     "POST /api/checkout"                               = true
     "POST /api/checkout/cancel"                        = true
     "POST /api/invitations"                            = true
@@ -108,6 +109,12 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
         Resource = aws_dynamodb_table.production["orders"].arn
+      },
+      {
+        Sid      = "ReadPlatformTicketImages"
+        Effect   = "Allow"
+        Action   = ["textract:DetectDocumentText"]
+        Resource = "*"
       },
       {
         Sid      = "KitchenPrintJobs"

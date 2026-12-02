@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<!--
+  RESTAURANT TABLET ORDER MOCK GENERATOR
+  Purpose: produce restaurant-side tablet order screens with custom data, to test
+  order recognition and transcription. Generic look, no logos. Three styles:
+  uber (EN, dark bar, three panes), didi (ES, tabs and cards), rappi (ES, color band and table).
+
+  HOW TO USE
+  1. Pick a platform style, then Reset preset or Randomize, or edit any field.
+     The tablet preview and the Ground truth JSON update live.
+  2. Screenshot the tablet preview to get a test image. Compare your parser output
+     with the Ground truth JSON (it matches exactly what is drawn on screen).
+  3. Items format, one per line:  qty | name | unit price | modifier; modifier
+     Example:  2 | Kung Pao Chicken | 13.50 | Extra spicy; No peanuts
+  4. Totals are always computed from the items, tax and promo fields.
+
+  FILLING THE PAGE FROM JSON (all fields are optional; missing ones keep their value)
+  A. Paste JSON into the Load from JSON box and press Apply JSON.
+  B. postMessage: frame.contentWindow.postMessage(orderObject, "*") from a page that
+     embeds this one in an iframe or opens it as a popup.
+  C. HTTP POST: save this file next to mock-server.js, run  node mock-server.js,
+     open http://localhost:3000 and send:
+       curl -X POST http://localhost:3000/api/order -H "Content-Type: application/json" -d @order.json
+     The page polls /api/order every second, but only when served from localhost.
+     The hosted copy cannot receive a POST (static hosting): use A or B there.
+
+  JSON KEYS (same as the Ground truth box)
+  platform_style (uber|didi|rappi), restaurant, order_number, order_type, customer,
+  status (new|prep|ready or displayed text), placed_at, pickup_eta, courier,
+  prep_minutes, items [{qty, name, unit_price, modifiers[]}], special_instructions,
+  allergy, tax, promo_discount, currency. A wrapper such as {"order": {...}} also works.
+
+  EDITING THIS FILE
+  PL = per-platform colors, language, labels. BASE = presets. DD/RN/NN = random data pools.
+  draw() = the three screen templates (A uber, B didi, C rappi) plus the ground truth.
+  applyOrder() = JSON input handling.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Restaurant Tablet Order Mock Generator (3 styles)</title>
+<style>
+:root{--bg:#f5f5f4;--fg:#1c1c1c;--card:#fff;--bd:#d6d6d3;--ac:#1a1a1a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#171717;--fg:#eee;--card:#242424;--bd:#444;--ac:#eee}}
+:root[data-theme="dark"]{--bg:#171717;--fg:#eee;--card:#242424;--bd:#444;--ac:#eee}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;padding:16px}
+h1{font-size:20px;margin:0 0 4px}p.s{margin:0 0 16px;opacity:.7}
+.g{display:grid;grid-template-columns:300px minmax(0,1fr);gap:20px;max-width:1200px;margin:auto;align-items:start}
+@media(max-width:900px){.g{grid-template-columns:1fr}}
+.f{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px}
+label{display:block;font-size:12px;opacity:.7;margin:10px 0 3px}
+input,textarea,select{width:100%;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+textarea{min-height:90px;font-family:ui-monospace,monospace;font-size:13px}
+.r{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+button{padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font:inherit;cursor:pointer}
+button.p{background:var(--ac);color:var(--bg)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.wrap{overflow-x:auto}
+#tab{width:900px;height:620px;background:#111;border-radius:26px;padding:14px;margin:auto}
+#tab:fullscreen{width:100vw;height:100vh;margin:0;border-radius:0}
+#screen{--pc:#06c167;background:#f2f2f2;color:#111;border-radius:12px;height:100%;overflow:hidden;font-size:14px;display:flex;flex-direction:column}
+.top{background:#111;color:#fff;display:flex;justify-content:space-between;align-items:center;padding:0 16px;height:44px;font-size:13px;flex:none}
+.mod{color:#555;font-size:13px}
+.mut{color:#666;font-size:13px}
+.pr{font-variant-numeric:tabular-nums}
+.badge{display:inline-block;color:#fff;border-radius:6px;padding:2px 10px;font-size:12px;font-weight:600}
+.note{background:#fff4d6;border:1px solid #f0d58a;border-radius:8px;padding:8px;font-size:13px}
+.al{background:#fde4e4;border-color:#f0a0a0}
+.ln{display:flex;justify-content:space-between;padding:2px 0}
+.tot{font-weight:700;font-size:16px;border-top:1px solid #ddd;margin-top:4px;padding-top:6px}
+h4.k{margin:12px 0 4px;font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.04em}
+.btn{padding:10px 20px;border-radius:8px;font-weight:600;border:0;background:#eee;color:#111}
+.btn.m{background:var(--pc);color:#fff}
+.row{display:flex;gap:12px;padding:8px 0;border-bottom:1px solid #f0f0f0}
+.row .q2{font-weight:700;min-width:30px}.row .nm{flex:1}
+/* style A: three pane */
+.A{display:grid;grid-template-columns:250px 1fr;flex:1;overflow:hidden}
+.A .q{background:#fff;border-right:1px solid #ddd}
+.A .q h4{margin:0;padding:12px 14px;font-size:12px;color:#777;text-transform:uppercase}
+.qi{padding:10px 14px;border-top:1px solid #eee}.qi b{display:block}.qi span{font-size:12px;color:#666}
+.qi.on{background:#e8f5ee;border-left:4px solid var(--pc);padding-left:10px}
+.A .tk{display:flex;flex-direction:column;background:#fff;overflow:hidden}
+.th{padding:14px 20px;border-bottom:1px solid #eee;display:flex;justify-content:space-between}
+.th .n{font-size:26px;font-weight:700}
+.tb{display:grid;grid-template-columns:1fr 250px;flex:1;overflow:hidden}
+.it{padding:14px 20px;overflow:hidden}
+.sd{background:#fafafa;border-left:1px solid #eee;padding:14px 16px}
+.act{padding:12px 20px;border-top:1px solid #eee;display:flex;gap:10px;justify-content:flex-end;background:#fff}
+/* style B: tabs and cards */
+.B .tp{background:#fff;border-bottom:3px solid var(--pc);display:flex;justify-content:space-between;align-items:center;padding:0 16px;height:48px;flex:none;font-weight:600}
+.tabs{display:flex;gap:6px;padding:10px 16px;background:#fff;flex:none}
+.tabs span{padding:6px 14px;border-radius:99px;background:#eee;font-size:13px}
+.tabs span.on{background:var(--pc);color:#fff;font-weight:600}
+.B .bd{flex:1;display:grid;grid-template-columns:1fr 280px;gap:12px;padding:12px 16px;overflow:hidden}
+.card{background:#fff;border-radius:12px;padding:14px;border:1px solid #e5e5e5;margin-bottom:10px}
+.B .big{font-size:24px;font-weight:800;color:var(--pc)}
+.chip{display:inline-block;border:1px solid var(--pc);color:var(--pc);border-radius:99px;padding:1px 10px;font-size:12px;margin-left:6px}
+.B .bt{display:flex;gap:10px;padding:10px 16px;background:#fff;flex:none}.B .bt .btn{flex:1}
+/* style C: band and table */
+.C .bn{background:var(--pc);color:#fff;padding:14px 22px;display:flex;justify-content:space-between;align-items:center;flex:none}
+.C .bn .n{font-size:30px;font-weight:800}
+.C .pill{background:#fff;color:var(--pc);border-radius:99px;padding:4px 14px;font-weight:700;font-size:13px}
+.C .bd{flex:1;background:#fff;padding:12px 22px;overflow:hidden;display:grid;grid-template-columns:1fr 260px;gap:22px}
+table{width:100%;border-collapse:collapse}
+th{font-size:11px;text-transform:uppercase;color:#777;text-align:left;border-bottom:2px solid #eee;padding:6px 4px}
+td{padding:8px 4px;border-bottom:1px solid #f0f0f0;vertical-align:top}
+td.n,th.n{text-align:right}
+em{display:block;color:#666;font-size:12px}
+.C .bt{padding:12px 22px;background:#fff;border-top:1px solid #eee;display:flex;gap:10px;flex:none}.C .bt .btn{flex:1;padding:14px}
+</style>
+</head>
+<body>
+<h1>Restaurant tablet order mock generator</h1>
+<p class="s">Three restaurant-side tablet styles with your own data, for testing order recognition and transcription. Screenshot the tablet preview.</p>
+<div class="g">
+<div class="f">
+<label>Platform style (inspired by, no logos)</label>
+<select id="plat"><option value="uber">Uber Eats style (EN, dark bar, 3 panes)</option><option value="didi">DiDi Food style (ES, tabs and cards)</option><option value="rappi">Rappi style (ES, color band and table)</option></select>
+<div class="bar"><button class="p" onclick="preset()">Reset preset</button><button onclick="rand()">Randomize</button></div>
+<label>Restaurant name</label><input id="rest">
+<div class="r"><div><label>Order number</label><input id="num"></div><div><label>Order type</label><select id="type"><option value="delivery">Delivery</option><option value="pickup">Pickup</option></select></div></div>
+<div class="r"><div><label>Customer</label><input id="cust"></div><div><label>Status</label><select id="status"><option value="new">New</option><option value="prep">Preparing</option><option value="ready">Ready</option></select></div></div>
+<div class="r"><div><label>Placed at</label><input id="placed"></div><div><label>Pickup ETA</label><input id="eta"></div></div>
+<div class="r"><div><label>Courier</label><input id="courier"></div><div><label>Prep time (min)</label><input id="prep" type="number"></div></div>
+<label>Items: qty | name | unit price | modifiers (separate with ;)</label><textarea id="items" style="min-height:130px"></textarea>
+<label>Special instructions</label><input id="instr">
+<label>Allergy note</label><input id="allergy">
+<div class="r"><div><label>Tax</label><input id="tx" type="number" step="0.01"></div><div><label>Promo discount</label><input id="promo" type="number" step="0.01"></div></div>
+<label>Currency symbol</label><input id="cur" value="$">
+<label>Load from JSON (same shape as the ground truth below)</label><textarea id="inj" style="min-height:90px" placeholder='{"platform_style":"rappi","restaurant":"Sabor Criollo","order_number":"384729","items":[{"qty":2,"name":"Bandeja paisa","unit_price":32900,"modifiers":["Sin chicharron"]}]}'></textarea><div class="bar"><button class="p" onclick="applyBox()">Apply JSON</button><span id="inmsg" class="mut"></span></div><label>Ground truth (JSON of what the screen shows)</label><textarea id="gt" readonly style="min-height:160px"></textarea>
+</div>
+<div class="wrap"><div id="tab"><div id="screen"></div></div></div>
+</div>
+<script>
+var $=function(i){return document.getElementById(i)};
+var PL={
+uber:{pc:"#06c167",lang:"en",sc:1,dec:2,L:{ord:"Active orders",ns:"New order",ps:"Preparing",rs:"Ready for pickup",dl:"Delivery",pk:"Pickup",pl:"Placed",eta:"Pickup",cr:"Courier",pt:"Prep time",it:"items",ins:"Instructions",al:"Allergy",sm:"Order summary",sb:"Subtotal",tx:"Tax",pm:"Promo",tt:"Total",a1:"Accept",a2:"Mark ready",a3:"Handed off",cn:"Cancel order",min:"min"}},
+didi:{pc:"#ff7a1a",lang:"es",sc:10,dec:2,L:{ord:"Pedidos",ns:"Nuevos",ps:"En preparación",rs:"Listos",dl:"Entrega a domicilio",pk:"Recoger en tienda",pl:"Recibido",eta:"Recolección estimada",cr:"Repartidor",pt:"Preparación",it:"artículos",ins:"Notas del cliente",al:"Alergia",sm:"Resumen",sb:"Subtotal",tx:"IVA",pm:"Descuento",tt:"Total",a1:"Aceptar pedido",a2:"Listo para recoger",a3:"Entregado",cn:"Rechazar",min:"min"}},
+rappi:{pc:"#ff441f",lang:"es",sc:2500,dec:0,L:{ord:"Pedido",ns:"NUEVO",ps:"EN PREPARACIÓN",rs:"LISTO",dl:"Domicilio",pk:"Para llevar",pl:"Hora del pedido",eta:"Entrega estimada",cr:"Repartidor",pt:"Tiempo de preparación",it:"productos",ins:"Comentarios",al:"Alergias",sm:"Resumen",sb:"Subtotal",tx:"Impoconsumo",pm:"Descuento",tt:"Total a cobrar",a1:"Aceptar",a2:"Marcar como listo",a3:"Entregado al repartidor",cn:"Cancelar pedido",min:"min"}}};
+var BASE={
+uber:{rest:"Golden Wok Kitchen",num:"A7F2",type:"delivery",cust:"Maria G.",status:"new",placed:"6:27 PM",eta:"6:42 PM",courier:"Daniel K.",prep:15,items:"2 | Kung Pao Chicken | 13.50 | Extra spicy; No peanuts\n1 | Vegetable Spring Rolls | 6.25 | Sweet chili sauce\n3 | Jasmine Rice | 2.50 |\n1 | Mango Iced Tea | 4.25 | Less ice",instr:"Please include extra napkins and chopsticks.",allergy:"Peanut allergy",tx:3.12,promo:5,cur:"$"},
+didi:{rest:"Taquería El Güero",num:"48213",type:"delivery",cust:"Valeria R.",status:"new",placed:"18:27",eta:"18:45",courier:"Carlos M.",prep:15,items:"2 | Tacos al pastor (orden) | 95.00 | Sin cebolla; Extra salsa verde\n1 | Quesadilla de flor de calabaza | 68.00 | Tortilla de maíz\n2 | Agua de jamaica 500 ml | 35.00 |\n1 | Guacamole con totopos | 82.00 | Picante bajo",instr:"Incluir servilletas y cubiertos.",allergy:"Alergia al cacahuate",tx:47.2,promo:40,cur:"$"},
+rappi:{rest:"Sabor Criollo",num:"384729",type:"delivery",cust:"Andrés P.",status:"new",placed:"18:27",eta:"18:50",courier:"Juliana T.",prep:20,items:"1 | Bandeja paisa | 32900 | Sin chicharrón; Huevo frito\n2 | Jugo de lulo en leche | 8500 | Poco azúcar\n1 | Empanadas x3 | 9900 | Con ají",instr:"Tocar el citófono, apto 502.",allergy:"",tx:4900,promo:4000,cur:"$"}};
+var RN={uber:["Blue Door Burgers","Sakura Sushi Bar","Maple Street Pizza","Green Bowl Co."],didi:["Tacos Doña Lupe","Pizzería La Roma","Sushi Condesa","Birriería Los Primos"],rappi:["Arepas y Más","Pollo Dorado","Wok Bogotá","Parrilla El Gaucho"]};
+var NN={en:["Alex R.","Priya S.","Jordan T.","Sam L.","Emma B."],es:["Luis M.","Fernanda S.","Diego H.","Camila O.","Sofía V.","Mateo R."]};
+var CC=["Daniel K.","Hannah P.","Marcus V.","Ines O.","Tomas J."];
+var DD={
+uber:["Margherita Pizza|14.99|Extra basil; Thin crust","Caesar Salad|9.50|Dressing on side","Spicy Ramen|13.25|Soft egg; No corn","Chicken Burrito|11.40|No onions; Add guac","Garlic Fries|5.60|","Cheeseburger|12.80|Medium; No pickles"],
+didi:["Burrito de asada|105.00|Sin frijoles; Extra queso","Pizza pepperoni|189.00|Orilla rellena","Ramen picante|145.00|Huevo extra","Tacos de birria (3)|120.00|Con consomé","Papas gajo|55.00|","Torta cubana|98.00|Sin jitomate"],
+rappi:["Hamburguesa doble|28900|Sin cebolla; Adición tocineta","Pollo asado 1/4|21500|Papa criolla","Arroz chino|24000|Sin cebollín","Ajiaco santafereño|27500|Con aguacate","Patacones|9500|","Limonada de coco|9800|Poco hielo"]};
+var IN={en:["Leave at door, ring the bell.","Pack sauces separately.","","Extra napkins please."],es:["Dejar con el portero.","Empacar salsas por separado.","","Servilletas extra, por favor."]};
+var AL={en:["","","Peanut allergy","Gluten sensitivity"],es:["","","Alergia al cacahuate","Sensibilidad al gluten"]};
+function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+function hex(n){var s="";while(s.length<n)s+="0123456789"[Math.floor(Math.random()*10)];return s}
+function tm(add,es){var d=new Date(Date.now()+add*6e4);return d.toLocaleTimeString(es?"es-MX":"en-US",es?{hour:"2-digit",minute:"2-digit",hour12:false}:{hour:"numeric",minute:"2-digit"})}
+function P(){return PL[$("plat").value]}
+function set(o){["rest","num","type","cust","status","placed","eta","courier","prep","items","instr","allergy","tx","promo","cur"].forEach(function(k){$(k).value=o[k]});draw()}
+function preset(){set(BASE[$("plat").value])}
+function rand(){var k=$("plat").value,p=PL[k],es=p.lang==="es",n=1+Math.floor(Math.random()*4),l=[];
+for(var i=0;i<n;i++){var d=rnd(DD[k]).split("|");l.push((1+Math.floor(Math.random()*3))+" | "+d[0]+" | "+d[1]+" | "+d[2])}
+var f=function(x){return p.dec?x.toFixed(2):Math.round(x/100)*100};
+set({rest:rnd(RN[k]),num:k==="uber"?hex(1)+"7F"+hex(1):hex(k==="rappi"?6:5),type:rnd(["delivery","pickup"]),cust:rnd(NN[p.lang]),status:rnd(["new","prep","ready"]),placed:tm(-Math.floor(Math.random()*10),es),eta:tm(20,es),courier:rnd(CC),prep:5+Math.floor(Math.random()*20),items:l.join("\n"),instr:rnd(IN[p.lang]),allergy:rnd(AL[p.lang]),tx:f((Math.random()*4+1)*p.sc),promo:rnd([0,0,1,2])*(p.sc===1?3:p.sc*(p.dec?1:1.6)),cur:"$"})}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function draw(){
+var k=$("plat").value,p=PL[k],L=p.L,c=$("cur").value,rows=[],sub=0;
+var m=function(n){n=Number(n);if(k==="rappi")return c+Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g,".");return c+n.toFixed(2)};
+$("items").value.split("\n").forEach(function(l){var q=l.split("|").map(function(x){return x.trim()});if(q.length<3||!q[1])return;var n=parseFloat(q[0])||1,u=parseFloat(q[2])||0,md=(q[3]||"").split(";").map(function(x){return x.trim()}).filter(Boolean);sub+=n*u;rows.push({qty:n,name:q[1],unit_price:u,line_total:+(n*u).toFixed(2),modifiers:md})});
+var tx=+$("tx").value||0,pr=+$("promo").value||0,tot=sub+tx-pr,cnt=rows.reduce(function(a,r){return a+r.qty},0);
+var sk=$("status").value,st=sk==="new"?L.ns:sk==="prep"?L.ps:L.rs,ty=$("type").value==="delivery"?L.dl:L.pk;
+var act=sk==="new"?L.a1:sk==="prep"?L.a2:L.a3;
+var col=sk==="new"?p.pc:sk==="prep"?"#f5a623":"#276ef1";
+var num=esc($("num").value),cu=esc($("cust").value);
+var mods=function(r,tag){return r.modifiers.map(function(x){return tag==="em"?'<em>+ '+esc(x)+'</em>':'<div class="mod">+ '+esc(x)+'</div>'}).join("")};
+var notes=($("instr").value?'<h4 class="k">'+L.ins+'</h4><div class="note">'+esc($("instr").value)+'</div>':'')+($("allergy").value?'<h4 class="k">'+L.al+'</h4><div class="note al">'+esc($("allergy").value)+'</div>':'');
+var sum='<h4 class="k">'+L.sm+'</h4><div class="ln"><span>'+L.sb+'</span><span>'+m(sub)+'</span></div><div class="ln"><span>'+L.tx+'</span><span>'+m(tx)+'</span></div>'+(pr?'<div class="ln"><span>'+L.pm+'</span><span>-'+m(pr)+'</span></div>':'')+'<div class="ln tot"><span>'+L.tt+'</span><span>'+m(tot)+'</span></div>';
+var info='<div><b>'+esc($("eta").value)+'</b></div><div class="mod">'+L.cr+': '+esc($("courier").value)+'</div><div class="mod">'+L.pt+': '+esc($("prep").value)+' '+L.min+' &middot; '+cnt+' '+L.it+'</div>';
+var h="";
+if(k==="uber"){
+h='<div class="top"><span><b>'+esc($("rest").value)+'</b> &middot; Orders</span><span>Store open &middot; '+tm(0,0)+'</span></div><div class="A"><div class="q"><h4>'+L.ord+' (3)</h4><div class="qi on"><b>#'+num+' &middot; '+cu+'</b><span>'+st+' &middot; '+ty+'</span></div><div class="qi"><b>#'+hex(1)+'C'+hex(2)+' &middot; '+esc(NN.en[0])+'</b><span>'+L.ps+' &middot; '+L.pk+'</span></div><div class="qi"><b>#'+hex(1)+'E'+hex(2)+' &middot; '+esc(NN.en[3])+'</b><span>'+L.rs+' &middot; '+L.dl+'</span></div></div>'
++'<div class="tk"><div class="th"><div><div class="n">#'+num+'</div><div>'+cu+' &middot; '+ty+'</div></div><div style="text-align:right"><span class="badge" style="background:'+col+'">'+st+'</span><div class="mod">'+L.pl+' '+esc($("placed").value)+'</div></div></div><div class="tb"><div class="it">'
++rows.map(function(r){return '<div class="row"><div class="q2">'+r.qty+'x</div><div class="nm"><b>'+esc(r.name)+'</b>'+mods(r,"div")+'</div><div class="pr">'+m(r.line_total)+'</div></div>'}).join("")
++'</div><div class="sd"><h4 class="k" style="margin-top:0">'+L.eta+'</h4>'+info+notes+sum+'</div></div><div class="act"><button class="btn">'+L.cn+'</button><button class="btn m">'+act+'</button></div></div></div>';
+}else if(k==="didi"){
+h='<div class="B" style="display:flex;flex-direction:column;flex:1;overflow:hidden"><div class="tp"><span>'+esc($("rest").value)+'</span><span class="mut">'+tm(0,1)+'</span></div><div class="tabs"><span'+(sk==="new"?' class="on"':'')+'>'+L.ns+' (1)</span><span'+(sk==="prep"?' class="on"':'')+'>'+L.ps+' (2)</span><span'+(sk==="ready"?' class="on"':'')+'>'+L.rs+' (1)</span></div>'
++'<div class="bd"><div><div class="card"><span class="big">No. '+num+'</span><span class="chip">'+ty+'</span><div style="margin-top:4px">'+cu+' &middot; '+L.pl+' '+esc($("placed").value)+'</div></div><div class="card" style="padding:4px 14px">'
++rows.map(function(r){return '<div class="row"><div class="q2">'+r.qty+' x</div><div class="nm"><b>'+esc(r.name)+'</b>'+mods(r,"div")+'</div><div class="pr">'+m(r.line_total)+'</div></div>'}).join("")
++'</div></div><div><div class="card"><div class="mut">'+L.eta+'</div>'+info+'</div>'+(notes?'<div class="card">'+notes+'</div>':'')+'<div class="card">'+sum+'</div></div></div><div class="bt"><button class="btn">'+L.cn+'</button><button class="btn m">'+act+'</button></div></div>';
+}else{
+h='<div class="C" style="display:flex;flex-direction:column;flex:1;overflow:hidden"><div class="bn"><div><div style="font-size:12px;opacity:.85">'+esc($("rest").value)+'</div><div class="n">'+L.ord+' '+num+'</div><div>'+cu+' &middot; '+ty+' &middot; '+L.pl+': '+esc($("placed").value)+'</div></div><span class="pill">'+st+'</span></div>'
++'<div class="bd"><div><table><tr><th>Cant.</th><th>Producto</th><th class="n">Precio</th></tr>'
++rows.map(function(r){return '<tr><td><b>'+r.qty+'</b></td><td><b>'+esc(r.name)+'</b>'+mods(r,"em")+'</td><td class="n pr">'+m(r.line_total)+'</td></tr>'}).join("")
++'</table></div><div><h4 class="k" style="margin-top:0">'+L.eta+'</h4>'+info+notes+sum+'</div></div><div class="bt"><button class="btn">'+L.cn+'</button><button class="btn m">'+act+'</button></div></div>';
+}
+$("screen").style.setProperty("--pc",p.pc);
+$("screen").innerHTML=h;
+$("gt").value=JSON.stringify({platform_style:k,language:p.lang,restaurant:$("rest").value,order_number:$("num").value,order_type:ty,customer:$("cust").value,status:st,placed_at:$("placed").value,pickup_eta:$("eta").value,courier:$("courier").value,prep_minutes:+$("prep").value,items:rows,item_count:cnt,special_instructions:$("instr").value,allergy:$("allergy").value,subtotal:+sub.toFixed(2),tax:tx,promo_discount:pr,total:+tot.toFixed(2),displayed_total:m(tot)},null,1);
+}
+// Fill the form from a JSON object (shape documented at the top), then redraw.
+function applyOrder(o){
+if(Array.isArray(o))o=o[0];
+o=o.order||o.data||o;
+var g=function(){for(var i=0;i<arguments.length;i++){if(o[arguments[i]]!=null)return o[arguments[i]]}};
+var pk=g("platform_style","platform");
+if(PL[pk])$("plat").value=pk;
+var v={rest:g("restaurant","rest"),num:g("order_number","num"),cust:g("customer","cust"),placed:g("placed_at","placed"),eta:g("pickup_eta","eta"),courier:g("courier"),prep:g("prep_minutes","prep"),instr:g("special_instructions","instr"),allergy:g("allergy"),tx:g("tax","tx"),promo:g("promo_discount","promo"),cur:g("currency","cur")};
+for(var k in v){if(v[k]!=null)$(k).value=v[k]}
+var t=g("order_type","type");
+if(t!=null)$("type").value=/pick|recoger|llevar|retiro/i.test(String(t))?"pickup":"delivery";
+var s=g("status");
+if(s!=null)$("status").value=/prep/i.test(String(s))?"prep":/ready|listo/i.test(String(s))?"ready":"new";
+var it=g("items");
+if(Array.isArray(it))$("items").value=it.map(function(i){var md=Array.isArray(i.modifiers)?i.modifiers.join("; "):(i.modifiers||"");return [i.qty||1,i.name||"",i.unit_price!=null?i.unit_price:(i.price||0),md].join(" | ")}).join("\n");
+else if(typeof it==="string")$("items").value=it;
+draw();
+}
+function applyBox(){
+var m=$("inmsg");
+try{applyOrder(JSON.parse($("inj").value));m.textContent="Applied."}catch(e){m.textContent="Invalid JSON: "+e.message}
+}
+// Input channel B: JSON sent with window.postMessage (object or JSON string).
+window.addEventListener("message",function(e){
+var d=e.data;
+if(typeof d==="string"){try{d=JSON.parse(d)}catch(x){return}}
+if(d&&typeof d==="object"){try{applyOrder(d)}catch(x){}}
+});
+// Input channel C: when served by mock-server.js on localhost, poll for POSTed orders.
+var lastSeq=0;
+if(/^(localhost|127\.0\.0\.1)$/.test(location.hostname)){
+setInterval(function(){
+fetch("/api/order",{cache:"no-store"}).then(function(r){return r.status===200?r.json():null}).then(function(j){if(j&&j.seq!==lastSeq){lastSeq=j.seq;applyOrder(j.order)}}).catch(function(){});
+},1000);
+}
+document.querySelectorAll("input,textarea,select").forEach(function(e){if(e.id!=="plat"&&e.id!=="inj")e.addEventListener("input",draw)});
+$("plat").addEventListener("change",preset);
+preset();
+</script>
+</body>
+</html>

@@ -92,6 +92,12 @@ resource "aws_iam_role_policy" "api_uat" {
         Resource = aws_dynamodb_table.orders.arn
       },
       {
+        Sid      = "ReadPlatformTicketImages"
+        Effect   = "Allow"
+        Action   = ["textract:DetectDocumentText"]
+        Resource = "*"
+      },
+      {
         Sid      = "KitchenPrintJobs"
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]

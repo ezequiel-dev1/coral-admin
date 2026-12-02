@@ -15,6 +15,7 @@ import { EmployeesPage } from "./pages/EmployeesPage";
 import { SalesReportPage } from "./pages/SalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
+import { PlatformTicketMockPage } from "./pages/PlatformTicketMockPage";
 import { authedFetch } from "./lib/apiFetch";
 import { OfflineSupport } from "./OfflineSupport";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,7 @@ import {
   PanelLeftOpen,
   Settings,
   BarChart3,
+  MonitorUp,
 } from "lucide-react";
 
 const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
@@ -51,7 +53,7 @@ export function Dashboard() {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useTranslation();
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -204,6 +206,7 @@ export function Dashboard() {
     { key: "Overview", label: t("nav.overview"), icon: LayoutDashboard, public: false },
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
+    { key: "Platform Ticket Mock", administrator: true, label: t("nav.platformTicketMock"), icon: MonitorUp, public: false },
     { key: "Reports", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
     { key: "Menu Items", administrator: true, manager: true, label: t("nav.menuItems"), icon: UtensilsCrossed, public: false },
     { key: "Menu Ingredients", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
@@ -304,6 +307,7 @@ export function Dashboard() {
           {isPrivileged && activeTab === "Overview" && <OverviewPage />}
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
+          {isAdministrator && activeTab === "Platform Ticket Mock" && <PlatformTicketMockPage />}
           {isAdministrator && activeTab === "Reports" && <SalesReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
