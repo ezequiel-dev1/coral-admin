@@ -5,7 +5,6 @@ import { fetchOrders, getUberEatsEnabled, setUberEatsEnabled, type Order } from 
 import { useAuth } from "./auth/AuthProvider";
 import { useTranslation } from "./i18n/LanguageProvider";
 import { ThemeToggle } from "./ThemeToggle";
-import { UBER_FEATURES_ENABLED } from "./lib/features";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MenuItemsPage } from "./pages/MenuItemsPage";
 import { MenuIngredientsPage } from "./pages/MenuIngredientsPage";
@@ -142,7 +141,6 @@ export function Dashboard() {
   }, [lang]);
 
   useEffect(() => {
-    if (!UBER_FEATURES_ENABLED) return;
     getUberEatsEnabled().then(setUberEatsEnabledState).catch((error) => console.error("Failed to load Uber Eats setting:", error));
   }, []);
 
@@ -164,7 +162,7 @@ export function Dashboard() {
     async function checkUberOrders() {
       try {
         const all = await fetchOrders();
-        const incoming = !UBER_FEATURES_ENABLED ? [] : all.filter((order: Order) => order.source === "uber-eats" && (order.uberWorkflowStatus ?? "new") === "new");
+        const incoming = all.filter((order: Order) => order.source === "uber-eats" && order.status !== "cancelled");
         const ids = new Set(incoming.map((order) => order.id));
         if (knownUberOrderIds.current) {
           const fresh = incoming.filter((order) => !knownUberOrderIds.current!.has(order.id));
@@ -319,7 +317,7 @@ export function Dashboard() {
           <DialogContent className="sm:max-w-sm">
             <DialogHeader><DialogTitle>{t("settings.title")}</DialogTitle></DialogHeader>
             <div className="settings-dialog-list">
-              {UBER_FEATURES_ENABLED && <label className="settings-row"><span>{t("settings.uberEats")}</span><span className="settings-toggle"><input type="checkbox" checked={uberEatsEnabled} onChange={(event) => toggleUberEats(event.target.checked)} /><i /></span></label>}
+              <label className="settings-row"><span>{t("settings.uberEats")}</span><span className="settings-toggle"><input type="checkbox" checked={uberEatsEnabled} onChange={(event) => toggleUberEats(event.target.checked)} /><i /></span></label>
               <div className="invite-section"><strong>{t("settings.inviteTitle")}</strong><input value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} type="email" placeholder={t("settings.inviteEmail")} /><div className="invite-groups">{["Administrator", "Manager", "Mesero"].map((group) => <label key={group}><input type="checkbox" checked={inviteGroups.includes(group)} onChange={() => setInviteGroups((groups) => groups.includes(group) ? groups.filter((item) => item !== group) : [...groups, group])} />{group}</label>)}</div><Button size="sm" disabled={!inviteEmail || inviteGroups.length === 0} onClick={sendInvite}>{t("settings.sendInvite")}</Button>{inviteMessage && <small>{inviteMessage}</small>}</div>
             </div>
           </DialogContent>

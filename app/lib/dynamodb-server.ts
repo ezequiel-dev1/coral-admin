@@ -20,8 +20,9 @@ import { TABLES } from "./tables";
  */
 const REGION = "us-east-1";
 const ORDERS_TABLE = TABLES.orders;
-// Uber testing is isolated from the production Stripe/POS table.
-const UBER_ORDERS_TABLE = "coral-orders";
+// Uber orders live in the same per-environment orders table as POS orders, so
+// the kitchen print flow can read them: coral-orders (UAT) or coral-prod-orders.
+const UBER_ORDERS_TABLE = ORDERS_TABLE;
 const FEEDBACK_TABLE = TABLES.feedback;
 
 let docClient: DynamoDBDocumentClient | null = null;

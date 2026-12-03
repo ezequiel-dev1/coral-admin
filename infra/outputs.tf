@@ -74,3 +74,8 @@ output "uat_uber_eats_webhook_url" {
   description = "Endpoint URL to register as the webhook in the Uber developer dashboard (sandbox app)"
   value       = "https://${var.uat_domain_name}/api/uber-eats/webhook"
 }
+
+output "uber_eats_webhook_url" {
+  description = "Endpoint URL to register as the webhook in the Uber developer dashboard (production app)"
+  value       = "https://${var.domain_name}/api/uber-eats/webhook"
+}

@@ -18,10 +18,21 @@ data "aws_secretsmanager_secret" "stripe_secret_key" {
   name = "stripe-secret-key"
 }
 
-# Created outside Terraform so no Uber credential ever enters state. JSON value:
+# Sandbox Uber credentials, used by the UAT API (api-uat.tf). Created outside
+# Terraform so no Uber credential ever enters state. JSON value:
 # {"client_id":"…","client_secret":"…"}
 data "aws_secretsmanager_secret" "uber_eats_credentials" {
   name = "uber-eats-client-credentials"
+}
+
+# PRODUCTION Uber app credentials (separate from the sandbox app), same JSON
+# shape plus the webhook Signing Key entered in the Uber dashboard:
+# {"client_id":"…","client_secret":"…","webhook_signing_key":"…"}
+# ("webhook_signing_key_secondary" is optional, for key rotation.) Create it BEFORE terraform plan/apply:
+#   aws secretsmanager create-secret --name uber-eats-production-credentials \
+#     --secret-string '{"client_id":"…","client_secret":"…"}'
+data "aws_secretsmanager_secret" "uber_eats_production_credentials" {
+  name = "uber-eats-production-credentials"
 }
 
 locals {
@@ -101,7 +112,7 @@ resource "aws_iam_role_policy" "api" {
           data.aws_secretsmanager_secret.stripe_secret_key.arn,
           # Secrets Manager appends a random suffix to the ARN.
           "arn:aws:secretsmanager:${var.aws_region}:${data.aws_caller_identity.current.account_id}:secret:${local.stripe_webhook_secret_name}-*",
-          data.aws_secretsmanager_secret.uber_eats_credentials.arn,
+          data.aws_secretsmanager_secret.uber_eats_production_credentials.arn,
         ]
       },
       {
@@ -150,12 +161,6 @@ resource "aws_iam_role_policy" "api" {
         Resource = aws_cognito_user_pool.main.arn
       },
       {
-        Sid      = "UberUatOrdersTable"
-        Effect   = "Allow"
-        Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem"]
-        Resource = aws_dynamodb_table.orders.arn
-      },
-      {
         Sid      = "FeedbackTable"
         Effect   = "Allow"
         Action   = ["dynamodb:PutItem", "dynamodb:Scan"]
@@ -187,7 +192,7 @@ resource "aws_lambda_function" "api" {
       NEXT_PUBLIC_APP_ENV             = "production"
       STRIPE_SECRET_ID                = data.aws_secretsmanager_secret.stripe_secret_key.name
       STRIPE_WEBHOOK_SECRET_ID        = local.stripe_webhook_secret_name
-      UBER_EATS_CREDENTIALS_SECRET_ID = data.aws_secretsmanager_secret.uber_eats_credentials.name
+      UBER_EATS_CREDENTIALS_SECRET_ID = data.aws_secretsmanager_secret.uber_eats_production_credentials.name
       SITE_URL                        = "https://${var.domain_name}"
       COGNITO_USER_POOL_ID            = aws_cognito_user_pool.main.id
       KITCHEN_EVENTS_HTTP_URL         = aws_cloudformation_stack.kitchen_print.outputs["httpUrl"]

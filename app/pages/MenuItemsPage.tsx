@@ -20,7 +20,7 @@ import { Plus, Pencil, Trash2, ImageOff, ImagePlus, Carrot, ClipboardPaste, Uplo
 import { PrintableMenu } from "./PrintableMenu";
 import { authedFetch } from "../lib/apiFetch";
 import { APP_ENV } from "../lib/tables";
-import { UBER_FEATURES_ENABLED } from "../lib/features";
+import { UBER_MENU_SYNC_ENABLED } from "../lib/features";
 import { formatPlatformPrice, PLATFORM_MARKUP_PERCENT } from "../lib/pricing";
 import { uberFingerprint } from "../lib/uber-eats-menu";
 import {
@@ -163,7 +163,7 @@ export function MenuItemsPage() {
   const [fullImageUrl, setFullImageUrl] = useState("");
 
   // Uber Eats menu sync (sandbox/UAT only, admins only)
-  const showUber = UBER_FEATURES_ENABLED && isAdmin && APP_ENV !== "production";
+  const showUber = UBER_MENU_SYNC_ENABLED && isAdmin && APP_ENV !== "production";
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [uberStoreId, setUberStoreId] = useState(() =>
     typeof window === "undefined" ? "" : localStorage.getItem("coral.uberStoreId") ?? ""

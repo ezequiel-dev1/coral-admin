@@ -17,7 +17,6 @@ import {
 import {
   ArrowLeft,
   Ban,
-  ChevronRight,
   Loader2,
   Minus,
   Pause,
@@ -30,8 +29,6 @@ import {
   Search,
   Send,
   Split,
-  UtensilsCrossed,
-  Bike,
   Camera,
   History,
   XCircle,
@@ -51,7 +48,6 @@ import {
   type OrderModifier,
   type ServiceType,
 } from "../lib/dynamodb";
-import { UBER_FEATURES_ENABLED } from "../lib/features";
 import { extractPlatformTicketFields, todayIso, type PlatformTicketFields } from "../lib/platformTicketFields";
 import {
   TAKEOUT_LABEL,
@@ -184,7 +180,6 @@ export function OrdersPage() {
   }, [load]);
 
   useEffect(() => {
-    if (!UBER_FEATURES_ENABLED) return;
     getUberEatsEnabled().then(setUberEatsEnabled).catch((err) => console.error("Failed to load Uber Eats setting:", err));
   }, []);
 
@@ -373,23 +368,15 @@ export function OrdersPage() {
     }
   }
 
-  async function transitionUberOrder(order: Order, workflow: "preparing" | "completed") {
+  /** Queue the order on the kitchen printer. Printing is manual; the webhook only stores and accepts the order. */
+  async function printUberOrder(order: Order) {
     setBusy(true);
     try {
-      const res = await authedFetch("/api/uber-eats/test", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "transition_order", orderId: order.uberOrderId, scenario: workflow }) });
-      if (!res.ok) throw new Error("Uber workflow update failed");
-      if (workflow === "preparing" && canUsePrintAgent()) {
-        const menuItems = await fetchMenuItems();
-        const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
-        const printedOrder = await claimOrderTicketPrint(order.id);
-        const result = await printAgent.print(buildKitchenTicket(printedOrder, (id) => menuItemById.get(id), t, "Uber Eats"));
-        if (!result.ok) setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"));
-      }
-      await load();
-    } catch (err) { console.error("Uber workflow update failed:", err); setError(t("orders.actionError")); }
+      const res = await authedFetch(`/api/pos/v1/orders/${encodeURIComponent(order.id)}/print-jobs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientRequestId: crypto.randomUUID(), destination: "kitchen" }) });
+      if (!res.ok) throw new Error("Uber reprint failed");
+    } catch (err) { console.error("Uber reprint failed:", err); setError(t("kitchenTicket.printFailed")); }
     finally { setBusy(false); }
   }
-
   if (editing) {
     return (
       <OrderEditor
@@ -572,12 +559,12 @@ export function OrdersPage() {
           className="order-details-desktop"
         />
       )}
-      {UBER_FEATURES_ENABLED && uberEatsEnabled && <UberOrdersBoard
+      {uberEatsEnabled && <UberOrdersBoard
         orders={orders}
         loading={loading}
         busy={busy}
         onOpen={openOrder}
-        onTransition={transitionUberOrder}
+        onPrint={printUberOrder}
       />}
       </div>
 
@@ -884,22 +871,18 @@ type UberOrdersBoardProps = {
   loading: boolean;
   busy: boolean;
   onOpen: (order: Order) => void;
-  onTransition: (order: Order, workflow: "preparing" | "completed") => void;
+  onPrint: (order: Order) => void;
 };
-
-/** A dedicated prep view for orders delivered by the Uber Eats webhook. */
-function UberOrdersBoard({ orders, loading, busy, onOpen, onTransition }: UberOrdersBoardProps) {
+const UBER_BOARD_LIMIT = 20;
+/** The latest Uber Eats orders. The webhook accepts each one; staff print the kitchen ticket. */
+function UberOrdersBoard({ orders, loading, busy, onOpen, onPrint }: UberOrdersBoardProps) {
   const { t } = useTranslation();
-  const uberOrders = orders.filter((order) => order.source === "uber-eats" && order.status !== "cancelled");
-  const columns = [
-    { key: "new", label: t("orders.uber.newOrders"), orders: uberOrders.filter((order) => (order.uberWorkflowStatus ?? "new") === "new") },
-    // Legacy ready records remain actionable in Preparing after that state is retired.
-    { key: "preparing", label: t("orders.uber.preparing"), orders: uberOrders.filter((order) => order.uberWorkflowStatus !== "new" && order.uberWorkflowStatus !== "completed") },
-    { key: "complete", label: t("orders.uber.completed"), orders: uberOrders.filter((order) => order.uberWorkflowStatus === "completed") },
-  ];
-
+  const uberOrders = orders
+    .filter((order) => order.source === "uber-eats" && order.status !== "cancelled")
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, UBER_BOARD_LIMIT);
   return (
-    <aside className="uber-kanban" aria-label="Uber Eats order board">
+    <aside className="uber-kanban" aria-label="Uber Eats orders">
       <div className="uber-kanban-head">
         <div>
           <div className="uber-brand"><span>Uber</span> Eats</div>
@@ -908,51 +891,44 @@ function UberOrdersBoard({ orders, loading, busy, onOpen, onTransition }: UberOr
         </div>
         <span className="uber-live"><i /> {t("orders.uber.live")}</span>
       </div>
-
       <div className="uber-columns">
-        {columns.map((column) => (
-          <section className={`uber-column uber-column-${column.key}`} key={column.key}>
-            <header>
-              <span>{column.label}</span>
-              <b>{column.orders.length}</b>
-            </header>
-            {loading ? (
-              <div className="uber-empty"><Loader2 className="animate-spin" size={15} /></div>
-            ) : column.orders.length === 0 ? (
-              <div className="uber-empty">{t("orders.uber.noOrders")}</div>
-            ) : (
-              <div className="uber-cards">
-                {column.orders.map((order) => {
-                  const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
-                  const displayId = order.uberDisplayId || order.uberOrderId?.slice(-5) || order.id.slice(-5);
-                  return (
-                    <article className="uber-card" key={order.id}>
-                      <button className="uber-card-main" onClick={() => onOpen(order)}>
-                        <div className="uber-card-id">
-                          <strong>#{displayId}</strong>
-                          <span>{order.customerName || t("orders.uber.guest")}</span>
-                        </div>
-                        <p>{itemCount} {itemCount === 1 ? t("orders.uber.item") : t("orders.uber.items")} · {formatMoney(order.total)}</p>
-                        <small>{order.uberReadyForPickupAt ? t("orders.uber.pickupBy", { time: new Date(order.uberReadyForPickupAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }) : t("orders.uber.pickupOrder")}</small>
-                      </button>
-                      {column.key === "new" && (
-                        <button className="uber-workflow-action" onClick={() => onTransition(order, "preparing")} disabled={busy}>
-                          <UtensilsCrossed size={14} /> {t("orders.uber.acceptAndPrepare")} <ChevronRight size={14} />
-                        </button>
-                      )}
-                      {column.key === "preparing" && <button className="uber-workflow-action" onClick={() => onTransition(order, "completed")} disabled={busy}><Bike size={14} /> {t("orders.uber.markPickedUp")} <ChevronRight size={14} /></button>}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        ))}
+        <section className="uber-column uber-column-new">
+          <header>
+            <span>{t("orders.uber.newOrders")}</span>
+            <b>{uberOrders.length}</b>
+          </header>
+          {loading ? (
+            <div className="uber-empty"><Loader2 className="animate-spin" size={15} /></div>
+          ) : uberOrders.length === 0 ? (
+            <div className="uber-empty">{t("orders.uber.noOrders")}</div>
+          ) : (
+            <div className="uber-cards">
+              {uberOrders.map((order) => {
+                const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
+                const displayId = order.uberDisplayId || order.uberOrderId?.slice(-5) || order.id.slice(-5);
+                return (
+                  <article className="uber-card" key={order.id}>
+                    <button className="uber-card-main" onClick={() => onOpen(order)}>
+                      <div className="uber-card-id">
+                        <strong>#{displayId}</strong>
+                        <span>{order.customerName || t("orders.uber.guest")}</span>
+                      </div>
+                      <p>{itemCount} {itemCount === 1 ? t("orders.uber.item") : t("orders.uber.items")} · {formatMoney(order.total)}</p>
+                      <small>{order.uberReadyForPickupAt ? t("orders.uber.pickupBy", { time: new Date(order.uberReadyForPickupAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }) : t("orders.uber.pickupOrder")}</small>
+                    </button>
+                    <button className="uber-workflow-action" onClick={() => onPrint(order)} disabled={busy}>
+                      <Printer size={14} /> {t("orders.uber.print")}
+                    </button>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </div>
     </aside>
   );
 }
-
 type ReasonDialog = { kind: "void"; lineId: string } | { kind: "cancel" } | null;
 
 function OrderEditor({

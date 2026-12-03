@@ -7,7 +7,7 @@
     "toDark": "Cambiar a modo oscuro",
     "toLight": "Cambiar a modo claro"
   },
-  "settings": { "title": "Configuración", "uberEats": "Uber Eats", "uberEatsHint": "Muestra el tablero de entregas de Uber Eats en la página de Órdenes.", "inviteTitle": "Invitar integrante", "inviteEmail": "correo@restaurante.com", "sendInvite": "Enviar invitación", "inviteSent": "Invitación enviada. Vence en 24 horas.", "inviteError": "No se pudo enviar la invitación." },
+  "settings": { "title": "Configuración", "uberEats": "Uber Eats", "uberEatsHint": "Muestra el tablero de órdenes de Uber Eats en la página de Órdenes.", "inviteTitle": "Invitar integrante", "inviteEmail": "correo@restaurante.com", "sendInvite": "Enviar invitación", "inviteSent": "Invitación enviada. Vence en 24 horas.", "inviteError": "No se pudo enviar la invitación." },
   "notifications": { "title": "Notificaciones", "empty": "No hay notificaciones nuevas", "uberNew": "Nueva orden de Uber Eats #{{id}}", "customerPaid": "El cliente pagó la orden #{{id}}" },
   "auth": {
     "loading": "Cargando...",
@@ -697,12 +697,11 @@
     },
     "uber": {
       "deliveryBoard": "Tablero de entregas",
-      "liveMarketplaceOrders": "Órdenes activas de plataformas",
+      "liveMarketplaceOrders": "Las órdenes nuevas se aceptan automáticamente. Imprime el ticket de cocina desde aquí",
       "live": "En vivo",
       "newOrders": "Órdenes nuevas",
       "preparing": "En preparación",
-      "acceptAndPrepare": "Aceptar y preparar",
-      "markPickedUp": "Marcar como recogida",
+      "print": "Imprimir ticket",
       "completed": "Completadas",
       "noOrders": "Sin órdenes",
       "guest": "Cliente de Uber Eats",

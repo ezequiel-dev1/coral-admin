@@ -136,12 +136,15 @@ async function loadUberEatsCredentials(): Promise<void> {
   if (!res.SecretString) throw new Error(`Uber secret "${secretId}" is empty`);
   let value: unknown;
   try { value = JSON.parse(res.SecretString); } catch { throw new Error(`Uber secret "${secretId}" must be JSON`); }
-  const credentials = value as { client_id?: unknown; client_secret?: unknown };
+  const credentials = value as { client_id?: unknown; client_secret?: unknown; webhook_signing_key?: unknown; webhook_signing_key_secondary?: unknown };
   if (typeof credentials.client_id !== "string" || typeof credentials.client_secret !== "string") {
     throw new Error(`Uber secret "${secretId}" must contain client_id and client_secret`);
   }
   process.env.UBER_EATS_CLIENT_ID = credentials.client_id;
   process.env.UBER_EATS_CLIENT_SECRET = credentials.client_secret;
+  // Optional: the dashboard's webhook Signing Key (and Secondary key for rotation).
+  if (typeof credentials.webhook_signing_key === "string") process.env.UBER_EATS_WEBHOOK_SIGNING_KEY = credentials.webhook_signing_key;
+  if (typeof credentials.webhook_signing_key_secondary === "string") process.env.UBER_EATS_WEBHOOK_SIGNING_KEY_SECONDARY = credentials.webhook_signing_key_secondary;
 }
 
 let ready: Promise<void> | null = null;

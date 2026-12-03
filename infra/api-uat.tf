@@ -11,7 +11,7 @@
 #   stripe-secret-key-uat       sk_test_... (or rk_test_...)
 #   stripe-webhook-secret-uat   whsec_...   (test-mode webhook endpoint secret)
 #
-# The Uber sandbox credentials secret is shared with api.tf.
+# Uber sandbox credentials: secret "uber-eats-client-credentials" (declared in api.tf).
 #
 # Run `npm run build:api:uat` BEFORE `terraform plan/apply` so infra/api-dist-uat exists.
 
