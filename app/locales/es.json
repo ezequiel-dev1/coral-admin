@@ -68,10 +68,8 @@
   "platformMock": {
     "title": "Mock de ticket en tableta",
     "subtitle": "Genera una orden de plataforma en esta computadora para probar la captura con cámara.",
-    "openWindow": "Abrir en una ventana nueva",
     "fullscreen": "Pantalla completa",
     "instructions": "Configura aquí la orden de plataforma y apunta la cámara de Tickets de plataformas del otro dispositivo a esta pantalla. Usa el JSON de referencia del mock para comparar la orden reconocida antes de enviarla a la cocina.",
-    "frameTitle": "Generador de mock de órdenes de tableta",
     "tabletFullscreen": "Tableta en pantalla completa",
     "generate": "Generar desde el menú",
     "noMenuItems": "No hay platillos disponibles para generar una orden.",

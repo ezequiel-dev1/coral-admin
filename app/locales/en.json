@@ -68,10 +68,8 @@
   "platformMock": {
     "title": "Tablet ticket mock",
     "subtitle": "Generate a platform order on this computer for camera-capture testing.",
-    "openWindow": "Open in a new window",
     "fullscreen": "Full screen",
     "instructions": "Set up the platform order here, then point the other device’s Platform Tickets camera at this screen. Use the mock’s Ground truth JSON to compare the recognized order before you queue it to the kitchen.",
-    "frameTitle": "Restaurant tablet order mock generator",
     "tabletFullscreen": "Tablet full screen",
     "generate": "Generate from menu",
     "noMenuItems": "No available menu items to generate an order from.",
