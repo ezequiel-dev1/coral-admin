@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, ImagePlus, Link2, Link2Off, Minus, Pencil, Plus } from "lucide-react";
 import { CoralDataGrid, type ColumnDef } from "@/components/ui/data-grid";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,11 +12,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { MenuItemImage } from "./MenuItemsPage";
 import { useTranslation } from "../i18n/LanguageProvider";
 import {
   createMenuIngredient,
   createRecipe,
-  deleteRecipe,
   fetchMenuIngredients,
   fetchMenuItems,
   fetchRecipes,
@@ -39,33 +39,60 @@ const emptyDraft = (): Draft => ({ ingredients: {}, supplements: {} });
 const AMOUNT_DECIMALS = 3;
 /** Digits with an optional "." or "," and at most 3 decimals. */
 const AMOUNT_PATTERN = /^\d*([.,]\d{0,3})?$/;
-/** Up/down step per unit: whole units, tenths of a kilo. Shift multiplies by 10. */
-const STEP: Record<string, number> = { units: 1, kg: 0.1 };
+/** Up/down step per unit: 10 grams, tenths of a kilo, whole units. Shift multiplies by 10. */
+const STEP: Record<string, number> = { g: 10, kg: 0.1, units: 1 };
 const parseAmount = (value: string): number => {
   const n = Number(value.trim().replace(",", "."));
   return Number.isFinite(n) ? Math.round(n * 10 ** AMOUNT_DECIMALS) / 10 ** AMOUNT_DECIMALS : NaN;
 };
-const formatAmount = (quantity: number | string | undefined): string =>
-  quantity === undefined || quantity === "" ? "" : typeof quantity === "number" ? quantity.toFixed(AMOUNT_DECIMALS) : quantity;
+/** Grams are whole numbers; kilos and units keep 3 decimals. */
+const formatNumber = (n: number, unit: string): string => (unit === "g" ? String(Math.round(n)) : n.toFixed(AMOUNT_DECIMALS));
+const formatAmount = (quantity: number | string | undefined, unit = ""): string =>
+  quantity === undefined || quantity === "" ? "" : typeof quantity === "number" ? formatNumber(quantity, unit) : quantity;
+/**
+ * Keeps an amount in its natural unit: 1000 Gr or more becomes Kg (1500 Gr -> 1.500 Kg),
+ * and under 1 Kg goes back to Gr. Units are only formatted. Empty or invalid text is left alone.
+ */
+const settleAmount = (a: { quantity: string; unit: string }): { quantity: string; unit: string } => {
+  if (a.quantity.trim() === "") return a;
+  const n = Number(a.quantity.trim().replace(",", "."));
+  if (!Number.isFinite(n)) return a;
+  if (a.unit === "g") {
+    const grams = Math.round(n);
+    return grams >= 1000 ? { quantity: (grams / 1000).toFixed(AMOUNT_DECIMALS), unit: "kg" } : { quantity: String(grams), unit: "g" };
+  }
+  if (a.unit === "kg") {
+    return n > 0 && n < 1 ? { quantity: String(Math.round(n * 1000)), unit: "g" } : { quantity: n.toFixed(AMOUNT_DECIMALS), unit: "kg" };
+  }
+  return { quantity: n.toFixed(AMOUNT_DECIMALS), unit: a.unit };
+};
 /** Lowercase without accents, so "camaron" finds "Camarón". */
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
 /** Units a recipe amount can be measured in (same codes as ingredient unit types). */
-const UNITS = ["kg", "units"] as const;
+const UNITS = ["g", "kg", "units"] as const;
 /** Unit preselected when an item is ticked. */
-const DEFAULT_UNIT = "kg";
+const DEFAULT_UNIT = "g";
 /** Map older free-text units onto the supported ones; anything else must be picked again. */
 const normalizeUnit = (unit: string | undefined): string => {
   const u = (unit ?? "").trim().toLowerCase();
   if (["kg", "kgs", "kilo", "kilos", "kilogramo", "kilogramos"].includes(u)) return "kg";
+  if (["g", "gr", "grs", "gramo", "gramos"].includes(u)) return "g";
   // Pieces are units.
   if (["units", "unit", "unidad", "unidades", "u", "pz", "pza", "pzas", "pieza", "piezas", "pc", "pcs"].includes(u)) return "units";
   return "";
 };
+/** "0.500 kg Camarón" for each recipe line, joined with commas. */
+const formatLines = (lines: Recipe["lines"], unitLabel: (unit: string) => string): string =>
+  lines
+    .map((l) => [formatAmount(l.quantity, l.unit), unitLabel(l.unit), capitalize(l.ingredientName)].filter(Boolean).join(" "))
+    .join(", ");
 const isValidAmount = (a: DraftAmount) =>
   a.quantity.trim() !== "" && parseAmount(a.quantity) > 0 && UNITS.some((u) => u === a.unit);
 
 export function RecipesPage() {
   const { t } = useTranslation();
+  /** Translated unit name ("Kg", "Unidades"); unknown legacy units are shown as saved. */
+  const unitLabel = (unit: string) => (UNITS.some((u) => u === unit) ? t(`recipes.unit_${unit}`) : unit);
   const [recipes, setRecipes] = useState<Recipe[]>([]),
     [ingredients, setIngredients] = useState<MenuIngredient[]>([]),
     [items, setItems] = useState<MenuItem[]>([]),
@@ -75,6 +102,8 @@ export function RecipesPage() {
     [category, setCategory] = useState<Recipe["category"]>("main"),
     [mobileSearch, setMobileSearch] = useState(""),
     [draft, setDraft] = useState<Draft>(emptyDraft()),
+    /** Item whose amount form is shown in the third column. */
+    [active, setActive] = useState<{ kind: keyof Draft; id: string } | null>(null),
     [justSelected, setJustSelected] = useState<string | null>(null),
     [pickerSearch, setPickerSearch] = useState<Record<keyof Draft, string>>({ supplements: "", ingredients: "" }),
     /** "Add on the go" dialog opened from a picker's search row. */
@@ -103,10 +132,15 @@ export function RecipesPage() {
       return { ...d, [kind]: next };
     });
     setJustSelected(selecting ? `${kind}:${id}` : null);
+    if (selecting) setActive({ kind, id });
   };
   const updateDraft = (kind: keyof Draft, id: string, field: keyof DraftAmount, value: string) => {
     if (field === "quantity" && !AMOUNT_PATTERN.test(value)) return;
-    setDraft((d) => (d[kind][id] ? { ...d, [kind]: { ...d[kind], [id]: { ...d[kind][id], [field]: value } } } : d));
+    setDraft((d) => {
+      if (!d[kind][id]) return d;
+      const next = { ...d[kind][id], [field]: value };
+      return { ...d, [kind]: { ...d[kind], [id]: field === "unit" ? settleAmount(next) : next } };
+    });
   };
   /** Increase/decrease by the unit's step (never below 0), rounding to the kept decimals. */
   const stepDraft = (kind: keyof Draft, id: string, direction: 1 | -1, big = false) =>
@@ -116,21 +150,21 @@ export function RecipesPage() {
       const current = a.quantity.trim() === "" ? 0 : parseAmount(a.quantity);
       const step = (STEP[a.unit] ?? STEP[DEFAULT_UNIT]) * (big ? 10 : 1);
       const next = Math.max(0, parseAmount(String((Number.isFinite(current) ? current : 0) + direction * step)));
-      return { ...d, [kind]: { ...d[kind], [id]: { ...a, quantity: next.toFixed(AMOUNT_DECIMALS) } } };
+      return { ...d, [kind]: { ...d[kind], [id]: settleAmount({ ...a, quantity: String(next) }) } };
     });
   /** Show the amount with 3 decimals once the field loses focus. */
   const formatOnBlur = (kind: keyof Draft, id: string) =>
     setDraft((d) => {
       const a = d[kind][id];
       if (!a || a.quantity.trim() === "") return d;
-      const n = parseAmount(a.quantity);
-      return Number.isFinite(n) ? { ...d, [kind]: { ...d[kind], [id]: { ...a, quantity: n.toFixed(AMOUNT_DECIMALS) } } } : d;
+      return { ...d, [kind]: { ...d[kind], [id]: settleAmount(a) } };
     });
   const openCreate = () => {
     setEditing(null);
     setForm({ ...blank, category });
     setDraft(emptyDraft());
     setJustSelected(null);
+    setActive(null);
     setPickerSearch({ supplements: "", ingredients: "" });
     setOpen(true);
   };
@@ -141,16 +175,17 @@ export function RecipesPage() {
       ingredients: Object.fromEntries(
         r.lines
           .filter((l) => l.ingredientId)
-          .map((l) => [l.ingredientId!, { quantity: formatAmount(l.quantity), unit: normalizeUnit(l.unit) }]),
+          .map((l) => [l.ingredientId!, { quantity: formatAmount(l.quantity, normalizeUnit(l.unit)), unit: normalizeUnit(l.unit) }]),
       ),
       supplements: Object.fromEntries(
         (r.supplementRecipeIds ?? []).map((id) => [
           id,
-          { quantity: formatAmount(r.supplementAmounts?.[id]?.quantity), unit: normalizeUnit(r.supplementAmounts?.[id]?.unit) },
+          { quantity: formatAmount(r.supplementAmounts?.[id]?.quantity, normalizeUnit(r.supplementAmounts?.[id]?.unit)), unit: normalizeUnit(r.supplementAmounts?.[id]?.unit) },
         ]),
       ),
     });
     setJustSelected(null);
+    setActive(null);
     setPickerSearch({ supplements: "", ingredients: "" });
     setOpen(true);
   };
@@ -160,6 +195,16 @@ export function RecipesPage() {
   ];
   const amountsValid = selectedAmounts.every(isValidAmount);
   const canSave = form.name.trim() !== "" && amountsValid;
+  /** Recipe whose card is choosing a menu item to link, and the picker's search text. */
+  const [linkingRecipe, setLinkingRecipe] = useState<Recipe | null>(null);
+  const [linkSearch, setLinkSearch] = useState("");
+  const linkMenuItem = async (menuItemId: string) => {
+    if (!linkingRecipe) return;
+    const { id, ...rest } = linkingRecipe;
+    await updateRecipe(id, { ...rest, menuItemId });
+    setLinkingRecipe(null);
+    load();
+  };
   const save = async () => {
     if (!canSave) return;
     const supplementIds = form.category === "main" ? Object.keys(draft.supplements) : [];
@@ -224,6 +269,7 @@ export function RecipesPage() {
       const kind = quickAdd.kind;
       setDraft((d) => ({ ...d, [kind]: { ...d[kind], [id]: { quantity: "", unit: DEFAULT_UNIT } } }));
       setJustSelected(`${kind}:${id}`);
+      setActive({ kind, id });
       setPickerSearch((s) => ({ ...s, [kind]: name }));
       setQuickAdd(null);
     } catch (err) {
@@ -233,102 +279,129 @@ export function RecipesPage() {
       setQuickAddSaving(false);
     }
   };
-  const renderPicker = (kind: keyof Draft, options: { id: string; name: string }[]) => {
+  /** Searchable list of rows to tick; amounts are entered in the form column. */
+  const renderList = (kind: keyof Draft, options: { id: string; name: string }[]) => {
     const query = normalize(pickerSearch[kind].trim());
     const shown = query ? options.filter((o) => normalize(o.name).includes(query)) : options;
     const searchLabel = t(kind === "supplements" ? "recipes.searchSupplements" : "recipes.searchIngredients");
     const addLabel = t(kind === "supplements" ? "recipes.quickAddSupplement" : "recipes.quickAddIngredient");
     return (
-    <div className="grid gap-2">
-    <div className="flex items-center gap-2" style={{ flexDirection: "row" }}>
-      <Input
-        type="search"
-        className="min-w-0 flex-1"
-        value={pickerSearch[kind]}
-        onChange={(e) => setPickerSearch((s) => ({ ...s, [kind]: e.target.value }))}
-        placeholder={searchLabel}
-        aria-label={searchLabel}
-      />
-      <Button type="button" variant="outline" size="icon" onClick={() => openQuickAdd(kind)} aria-label={addLabel} title={addLabel}>
-        <Plus />
-      </Button>
-    </div>
-    <div className="recipe-picker">
-      {shown.length === 0 && <p className="recipe-picker-empty">{t("recipes.noMatches")}</p>}
-      {shown.map((o) => {
-        const amount = draft[kind][o.id];
-        const label = capitalize(o.name);
-        const quantityInvalid = Boolean(amount) && !(amount.quantity.trim() !== "" && parseAmount(amount.quantity) > 0);
-        const unitMissing = Boolean(amount) && !UNITS.some((u) => u === amount.unit);
-        return (
-          <div key={o.id} className={"recipe-picker-row" + (amount ? " is-selected" : "")}>
-            <label className="recipe-picker-name">
-              <input type="checkbox" checked={Boolean(amount)} onChange={() => toggleDraft(kind, o.id)} />
-              <span title={label}>{label}</span>
-            </label>
-            {amount && (
-              <>
-                <div className="recipe-amount">
-                  <Input
-                    className="h-8"
-                    inputMode="decimal"
-                    placeholder="0.000"
-                    role="spinbutton"
-                    aria-valuemin={0}
-                    aria-valuenow={amount.quantity.trim() === "" ? undefined : parseAmount(amount.quantity)}
-                    aria-label={`${t("recipes.amount")}: ${label}`}
-                    aria-invalid={quantityInvalid || undefined}
-                    value={amount.quantity}
-                    onChange={(e) => updateDraft(kind, o.id, "quantity", e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
-                      e.preventDefault();
-                      stepDraft(kind, o.id, e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
-                    }}
-                    onBlur={() => formatOnBlur(kind, o.id)}
-                    autoFocus={justSelected === `${kind}:${o.id}`}
+      <>
+        <div className="flex items-center gap-2">
+          <Input
+            type="search"
+            className="h-12 min-w-0 flex-1 text-base"
+            value={pickerSearch[kind]}
+            onChange={(e) => setPickerSearch((s) => ({ ...s, [kind]: e.target.value }))}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
+          />
+          <Button type="button" variant="outline" size="icon" className="size-12" onClick={() => openQuickAdd(kind)} aria-label={addLabel} title={addLabel}>
+            <Plus />
+          </Button>
+        </div>
+        <div className="recipe-editor-list">
+          {shown.length === 0 && <p className="recipe-picker-empty">{t("recipes.noMatches")}</p>}
+          {shown.map((o) => {
+            const label = capitalize(o.name);
+            const amount = draft[kind][o.id];
+            const isActive = active?.kind === kind && active.id === o.id;
+            return (
+              <div key={o.id} className={"recipe-miller-row" + (isActive ? " is-active" : "")}>
+                <label className="recipe-miller-check">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(amount)}
+                    onChange={() => toggleDraft(kind, o.id)}
+                    aria-label={label}
                   />
-                  <div className="recipe-amount-steps">
-                    <button type="button" tabIndex={-1} aria-label={`${t("recipes.increase")}: ${label}`} onClick={() => stepDraft(kind, o.id, 1)}>
-                      <ChevronUp size={12} />
-                    </button>
-                    <button type="button" tabIndex={-1} aria-label={`${t("recipes.decrease")}: ${label}`} onClick={() => stepDraft(kind, o.id, -1)}>
-                      <ChevronDown size={12} />
-                    </button>
-                  </div>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label={`${t("recipes.unit")}: ${label}`}
-                  aria-invalid={unitMissing || undefined}
-                  className="recipe-unit-group"
-                >
-                  {UNITS.map((u) => (
-                    <label key={u} className={"recipe-unit-option" + (amount.unit === u ? " is-checked" : "")}>
-                      <input
-                        type="radio"
-                        name={`${kind}-${o.id}-unit`}
-                        value={u}
-                        checked={amount.unit === u}
-                        onChange={() => updateDraft(kind, o.id, "unit", u)}
-                      />
-                      {t(`recipes.unit_${u}`)}
-                    </label>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        );
-      })}
-    </div>
-    </div>
+                </label>
+                <button type="button" className="recipe-miller-name" onClick={() => setActive({ kind, id: o.id })}>
+                  <span title={label}>{label}</span>
+                  {amount?.quantity && <small>{amount.quantity} {unitLabel(amount.unit)}</small>}
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </>
     );
   };
-  const remove = async (r: Recipe) => {
-    if (!confirm(t("recipes.confirmDelete", { name: capitalize(r.name) }))) return;
-    await deleteRecipe(r.id);
-    load();
+  /** Amount and unit form for the item picked in the first two columns. */
+  const renderForm = (nameOf: (kind: keyof Draft, id: string) => string) => {
+    if (!active) return <p className="recipe-picker-empty">{t("recipes.selectToSetAmounts")}</p>;
+    const { kind, id } = active;
+    const label = capitalize(nameOf(kind, id));
+    const amount = draft[kind][id];
+    if (!amount) {
+      return (
+        <div className="grid content-start gap-3">
+          <h3 className="m-0 text-xl font-semibold">{label}</h3>
+          <Button type="button" className="h-14 text-base" onClick={() => toggleDraft(kind, id)}>{t("recipes.addToRecipe")}</Button>
+        </div>
+      );
+    }
+    const quantityInvalid = !(amount.quantity.trim() !== "" && parseAmount(amount.quantity) > 0);
+    const unitMissing = !UNITS.some((u) => u === amount.unit);
+    return (
+      <div className="grid content-start gap-4">
+        <h3 className="m-0 text-xl font-semibold">{label}</h3>
+        <div className="grid gap-2">
+          <Label className="text-base">{t("recipes.amount")}</Label>
+          <div className="recipe-amount-big">
+            <button type="button" aria-label={`${t("recipes.decrease")}: ${label}`} onClick={() => stepDraft(kind, id, -1)}>
+              <Minus size={24} />
+            </button>
+            <Input
+              className="h-14 text-center text-2xl"
+              inputMode="decimal"
+              placeholder={amount.unit === "g" ? "0" : "0.000"}
+              role="spinbutton"
+              aria-valuemin={0}
+              aria-valuenow={amount.quantity.trim() === "" ? undefined : parseAmount(amount.quantity)}
+              aria-label={`${t("recipes.amount")}: ${label}`}
+              aria-invalid={quantityInvalid || undefined}
+              value={amount.quantity}
+              onChange={(e) => updateDraft(kind, id, "quantity", e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                e.preventDefault();
+                stepDraft(kind, id, e.key === "ArrowUp" ? 1 : -1, e.shiftKey);
+              }}
+              onBlur={() => formatOnBlur(kind, id)}
+              autoFocus={justSelected === `${kind}:${id}`}
+            />
+            <button type="button" aria-label={`${t("recipes.increase")}: ${label}`} onClick={() => stepDraft(kind, id, 1)}>
+              <Plus size={24} />
+            </button>
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <Label className="text-base">{t("recipes.unit")}</Label>
+          <div role="radiogroup" aria-label={`${t("recipes.unit")}: ${label}`} aria-invalid={unitMissing || undefined} className="recipe-unit-group recipe-unit-group-big">
+            {/* Weight is one segment: it reads Gr, and Kg once the amount reaches 1000 Gr. */}
+            {(["weight", "units"] as const).map((group) => {
+              const u = group === "units" ? "units" : amount.unit === "kg" ? "kg" : "g";
+              const checked = group === "units" ? amount.unit === "units" : amount.unit === "g" || amount.unit === "kg";
+              return (
+                <label key={group} className={"recipe-unit-option" + (checked ? " is-checked" : "")}>
+                  <input
+                    type="radio"
+                    name={`${kind}-${id}-unit`}
+                    value={u}
+                    checked={checked}
+                    onChange={() => updateDraft(kind, id, "unit", group === "units" ? "units" : "g")}
+                  />
+                  {unitLabel(u)}
+                </label>
+              );
+            })}
+          </div>
+        </div>
+        <Button type="button" variant="outline" className="h-14 text-base" onClick={() => toggleDraft(kind, id)}>{t("recipes.removeFromRecipe")}</Button>
+      </div>
+    );
   };
   // Main dishes that use each supplement, for the supplements grid.
   const usedIn = useMemo(() => {
@@ -343,27 +416,42 @@ export function RecipesPage() {
 
   const cols = useMemo<ColumnDef<Recipe, unknown>[]>(
     () => [
-      { id: "name", accessorFn: (r) => capitalize(r.name), header: t("recipes.recipe") },
-      category === "main"
-        ? {
-            id: "menu",
-            header: t("recipes.menuItem"),
-            accessorFn: (r) => {
-              const name = items.find((i) => i.id === r.menuItemId)?.name;
-              return name ? capitalize(name) : "—";
-            },
-          }
-        : {
+      {
+        id: "name",
+        accessorFn: (r) => capitalize(r.name),
+        header: t("recipes.recipe"),
+        cell: ({ row }) => {
+          const r = row.original;
+          if (category !== "main") return capitalize(r.name);
+          const linked = Boolean(r.menuItemId && items.some((i) => i.id === r.menuItemId));
+          const label = linked ? t("recipes.menuItem") : t("recipes.noLinkedMenuItem");
+          const Icon = linked ? Link2 : Link2Off;
+          return (
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate">{capitalize(r.name)}</span>
+              <Icon size={16} className={linked ? "shrink-0 text-green-600" : "shrink-0 text-muted-foreground"} aria-label={label}>
+                <title>{label}</title>
+              </Icon>
+            </div>
+          );
+        },
+      },
+      ...(category === "main"
+        ? []
+        : [{
             id: "usedIn",
             header: t("recipes.usedIn"),
-            accessorFn: (r) => (usedIn.get(r.id) ?? []).join(", ") || "—",
-          },
+            accessorFn: (r: Recipe) => (usedIn.get(r.id) ?? []).join(", ") || "—",
+          } as ColumnDef<Recipe, unknown>]),
       {
         id: "ingredients",
         header: t("recipes.ingredients"),
         enableSorting: false,
         enableColumnFilter: false,
-        cell: ({ row }) => row.original.lines.length,
+        cell: ({ row }) => {
+          const text = formatLines(row.original.lines, unitLabel);
+          return <span className="block truncate" title={text}>{text || "—"}</span>;
+        },
       },
       {
         id: "actions",
@@ -379,14 +467,6 @@ export function RecipesPage() {
               aria-label={t("recipes.edit")}
             >
               <Pencil />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => remove(row.original)}
-              aria-label={t("recipes.delete")}
-            >
-              <Trash2 />
             </Button>
           </div>
         ),
@@ -421,6 +501,147 @@ export function RecipesPage() {
     ) : (
       <span>{t("recipes.unusedSupplements", { count: String(unusedSupplements) })}</span>
     );
+  const quickAddDialog = (
+    <Dialog open={quickAdd !== null} onOpenChange={(o) => { if (!o && !quickAddSaving) setQuickAdd(null); }}>
+            <DialogContent className="sm:max-w-sm">
+              <DialogHeader>
+                <DialogTitle>
+                  {quickAdd?.kind === "supplements" ? t("recipes.quickAddSupplement") : t("recipes.quickAddIngredient")}
+                </DialogTitle>
+              </DialogHeader>
+              <form
+                className="grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveQuickAdd();
+                }}
+              >
+                <div className="grid gap-2">
+                  <Label htmlFor="quick-add-name">{t("recipes.quickAddName")}</Label>
+                  <Input
+                    id="quick-add-name"
+                    autoFocus
+                    value={quickAdd?.name ?? ""}
+                    onChange={(e) => setQuickAdd((q) => (q ? { ...q, name: e.target.value } : q))}
+                  />
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  {quickAdd?.kind === "supplements" ? t("recipes.quickAddSupplementHint") : t("recipes.quickAddIngredientHint")}
+                </p>
+                {quickAddError && <p className="text-sm text-destructive">{quickAddError}</p>}
+                <DialogFooter>
+                  <Button type="button" variant="outline" onClick={() => setQuickAdd(null)} disabled={quickAddSaving}>
+                    {t("recipes.cancel")}
+                  </Button>
+                  <Button type="submit" disabled={quickAddSaving || !quickAdd?.name.trim()}>
+                    {quickAddSaving ? t("recipes.quickAddSaving") : t("recipes.quickAddConfirm")}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+  );
+  if (open) {
+    const supplementName = (id: string) => recipes.find((r) => r.id === id)?.name ?? id;
+    const ingredientName = (id: string) =>
+      ingredients.find((i) => i.id === id)?.name ?? editing?.lines.find((l) => l.ingredientId === id)?.ingredientName ?? id;
+    const isMain = form.category === "main";
+    const summaryOf = (kind: keyof Draft, nameOf: (id: string) => string) =>
+      Object.entries(draft[kind]).map(([id, a]) => ({
+        id,
+        amount: a.quantity ? `${a.quantity} ${unitLabel(a.unit)}`.trim() : "",
+        name: capitalize(nameOf(id)),
+      }));
+    const summaryGroups = [
+      { key: "supplements", label: t("recipes.supplements"), entries: isMain ? summaryOf("supplements", supplementName) : [] },
+      { key: "ingredients", label: t("recipes.ingredients"), entries: summaryOf("ingredients", ingredientName) },
+    ];
+    return (
+      <div className="page recipe-editor">
+        <div className="page-header">
+          <div>
+            <h1>{editing ? t("recipes.editTitle") : t("recipes.addTitle")}</h1>
+          </div>
+          <div style={{ flexDirection: "row", gap: 12 }}>
+            <Button variant="outline" className="h-12 px-6 text-base" onClick={() => setOpen(false)}>{t("recipes.cancel")}</Button>
+            <Button className="h-12 px-6 text-base" onClick={save} disabled={!canSave}>{t("recipes.save")}</Button>
+          </div>
+        </div>
+        <div className="grid gap-4">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="grid min-w-0 gap-2">
+              <Label htmlFor="recipe-name">{t("recipes.recipe")}</Label>
+              <Input id="recipe-name" className="h-12 text-base" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="grid min-w-0 gap-2">
+              <Label htmlFor="recipe-category">{t("recipes.category")}</Label>
+              <select
+                id="recipe-category"
+                className={selectClass}
+                style={{ height: 48, fontSize: 16 }}
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value as Recipe["category"] })}
+              >
+                <option value="main">{t("recipes.main")}</option>
+                <option value="supplement">{t("recipes.supplement")}</option>
+              </select>
+            </div>
+            <div className="grid min-w-0 gap-2">
+              <Label htmlFor="recipe-menu-item">{t("recipes.menuItem")}</Label>
+              <select
+                id="recipe-menu-item"
+                className={selectClass}
+                style={{ height: 48, fontSize: 16 }}
+                value={form.menuItemId ?? ""}
+                onChange={(e) => setForm({ ...form, menuItemId: e.target.value || undefined })}
+              >
+                <option value="">{t("recipes.noLinkedMenuItem")}</option>
+                {items.map((i) => (
+                  <option key={i.id} value={i.id}>{capitalize(i.name)}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid gap-x-8 gap-y-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3" aria-live="polite" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+            {(
+              summaryGroups.map((g) => (
+                <div key={g.key}>
+                  <strong className="text-sm font-bold">{g.label}</strong>
+                  <ul className="m-0 mt-1 list-disc space-y-0.5 pl-6 text-sm">
+                    {g.entries.length === 0 && <li className="list-none text-[var(--text-muted)]">{t("recipes.noSelections")}</li>}
+                    {g.entries.map((e) => (
+                      <li key={e.id}>
+                        {e.amount && <><span className="font-semibold">{e.amount}</span>{"\u00a0\u00a0"}</>}
+                        {e.name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+          </div>
+          <div className="recipe-editor-panel">
+            <section className="recipe-editor-col">
+              <div className="recipe-editor-section">
+                <strong>{t("recipes.supplements")} ({Object.keys(draft.supplements).length})</strong>
+                {isMain ? renderList("supplements", supplements) : <p className="recipe-picker-empty">{t("recipes.supplementsMainOnly")}</p>}
+              </div>
+              <div className="recipe-editor-section">
+                <strong>{t("recipes.ingredients")} ({Object.keys(draft.ingredients).length})</strong>
+                {renderList("ingredients", ingredients)}
+              </div>
+            </section>
+            <section className="recipe-editor-col">
+              <strong>{t("recipes.amountsTitle")}</strong>
+              {renderForm((kind, id) => (kind === "supplements" ? supplementName(id) : ingredientName(id)))}
+            </section>
+          </div>
+          {!amountsValid && <p className="text-sm text-destructive">{t("recipes.amountRequired")}</p>}
+        </div>
+        {quickAddDialog}
+      </div>
+    );
+  }
   return (
     <div className="page">
       <div className="page-header">
@@ -467,37 +688,48 @@ export function RecipesPage() {
         ) : (
           <div className="recipes-mobile-cards">
             {mobileRecipes.map((r) => {
-              const menuName = items.find((i) => i.id === r.menuItemId)?.name;
+              const linkedItem = r.menuItemId ? items.find((i) => i.id === r.menuItemId) : undefined;
               const supplementNames = (r.supplementRecipeIds ?? [])
                 .map((id) => recipes.find((x) => x.id === id)?.name)
                 .filter((n): n is string => Boolean(n))
                 .map(capitalize);
-              const ingredientNames = r.lines.map((l) => capitalize(l.ingredientName));
               return (
                 <article className="recipe-mobile-card" key={r.id}>
-                  <h2>{capitalize(r.name)}</h2>
+                  <div className="recipe-mobile-head" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}>
+                    <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 14 }}>
+<h2>{capitalize(r.name)}</h2>
                   <dl className="recipe-mobile-details">
-                    {category === "main" ? (
-                      <div><dt>{t("recipes.menuItem")}</dt><dd>{menuName ? capitalize(menuName) : "—"}</dd></div>
-                    ) : (
-                      <div><dt>{t("recipes.usedIn")}</dt><dd>{(usedIn.get(r.id) ?? []).join(", ") || "—"}</dd></div>
+                    {category !== "main" && (
+                      <div className="recipe-mobile-wide"><dt>{t("recipes.usedIn")}</dt><dd>{(usedIn.get(r.id) ?? []).join(", ") || "—"}</dd></div>
                     )}
                     {category === "main" && (
-                      <div><dt>{t("recipes.supplements")}</dt><dd>{supplementNames.join(", ") || "—"}</dd></div>
+                      <div className="recipe-mobile-wide"><dt>{t("recipes.supplements")}</dt><dd>{supplementNames.join(", ") || "—"}</dd></div>
                     )}
                     <div className="recipe-mobile-wide">
-                      <dt>{t("recipes.ingredients")} ({r.lines.length})</dt>
-                      <dd>{ingredientNames.join(", ") || "—"}</dd>
+                      <dt>{t("recipes.ingredients")}</dt>
+                      <dd>{formatLines(r.lines, unitLabel) || "—"}</dd>
                     </div>
                   </dl>
+</div>
+                    {category === "main" && (linkedItem ? (
+                      <MenuItemImage imageKey={linkedItem.imageKey} size={120} />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { setLinkSearch(""); setLinkingRecipe(r); }}
+                        aria-label={t("recipes.linkMenuItem")}
+                        title={t("recipes.linkMenuItem")}
+                        className="flex shrink-0 items-center justify-center rounded-md border border-dashed border-[var(--line)] bg-[var(--surface-muted)] text-[var(--text-muted)]"
+                        style={{ width: 120, height: 120 }}
+                      >
+                        <ImagePlus size={32} />
+                      </button>
+                    ))}
+                  </div>
                   <div className="recipe-mobile-actions">
                     <Button variant="outline" onClick={() => edit(r)}>
                       <Pencil data-icon="inline-start" />
                       {t("recipes.edit")}
-                    </Button>
-                    <Button variant="outline" className="recipe-mobile-delete" onClick={() => remove(r)}>
-                      <Trash2 data-icon="inline-start" />
-                      {t("recipes.delete")}
                     </Button>
                   </div>
                 </article>
@@ -506,120 +738,22 @@ export function RecipesPage() {
           </div>
         )}
       </section>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
+      <Dialog open={linkingRecipe !== null} onOpenChange={(o) => { if (!o) setLinkingRecipe(null); }}>
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>
-              {editing ? t("recipes.editTitle") : t("recipes.addTitle")}
-            </DialogTitle>
+            <DialogTitle>{t("recipes.linkMenuItem")}</DialogTitle>
           </DialogHeader>
-          <div className="grid gap-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="grid min-w-0 gap-2">
-                <Label htmlFor="recipe-name">{t("recipes.recipe")}</Label>
-                <Input
-                  id="recipe-name"
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </div>
-              <div className="grid min-w-0 gap-2">
-                <Label htmlFor="recipe-category">{t("recipes.category")}</Label>
-                <select
-                  id="recipe-category"
-                  className={selectClass}
-                  value={form.category}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      category: e.target.value as Recipe["category"],
-                    })
-                  }
-                >
-                  <option value="main">{t("recipes.main")}</option>
-                  <option value="supplement">{t("recipes.supplement")}</option>
-                </select>
-              </div>
-              <div className="grid min-w-0 gap-2">
-                <Label htmlFor="recipe-menu-item">{t("recipes.menuItem")}</Label>
-                <select
-                  id="recipe-menu-item"
-                  className={selectClass}
-                  value={form.menuItemId ?? ""}
-                  onChange={(e) =>
-                    setForm({ ...form, menuItemId: e.target.value || undefined })
-                  }
-                >
-                  <option value="">{t("recipes.noLinkedMenuItem")}</option>
-                  {items.map((i) => (
-                    <option key={i.id} value={i.id}>
-                      {capitalize(i.name)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            {form.category === "main" && (
-              <details open>
-                <summary className="cursor-pointer font-medium">
-                  {t("recipes.supplements")} ({Object.keys(draft.supplements).length})
-                </summary>
-                <div className="mt-2">{renderPicker("supplements", supplements)}</div>
-              </details>
-            )}
-            <details open>
-              <summary className="cursor-pointer font-medium">
-                {t("recipes.ingredients")} ({Object.keys(draft.ingredients).length})
-              </summary>
-              <div className="mt-2">{renderPicker("ingredients", ingredients)}</div>
-            </details>
-            {!amountsValid && <p className="text-sm text-destructive">{t("recipes.amountRequired")}</p>}
+          <Input value={linkSearch} onChange={(e) => setLinkSearch(e.target.value)} placeholder={t("recipes.searchMenuItems")} aria-label={t("recipes.searchMenuItems")} />
+          <div className="max-h-72 overflow-y-auto">
+            {items
+              .filter((i) => normalize(i.name).includes(normalize(linkSearch.trim())))
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((i) => (
+                <button key={i.id} type="button" onClick={() => linkMenuItem(i.id)} className="block w-full rounded px-2 py-2 text-left text-sm hover:bg-[var(--row-hover)]">
+                  {capitalize(i.name)}
+                </button>
+              ))}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>
-              {t("recipes.cancel")}
-            </Button>
-            <Button onClick={save} disabled={!canSave}>{t("recipes.save")}</Button>
-          </DialogFooter>
-          {/* Nested so Base UI treats it as a child dialog: closing it never closes the recipe dialog. */}
-          <Dialog open={quickAdd !== null} onOpenChange={(o) => { if (!o && !quickAddSaving) setQuickAdd(null); }}>
-            <DialogContent className="sm:max-w-sm">
-              <DialogHeader>
-                <DialogTitle>
-                  {quickAdd?.kind === "supplements" ? t("recipes.quickAddSupplement") : t("recipes.quickAddIngredient")}
-                </DialogTitle>
-              </DialogHeader>
-              <form
-                className="grid gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  saveQuickAdd();
-                }}
-              >
-                <div className="grid gap-2">
-                  <Label htmlFor="quick-add-name">{t("recipes.quickAddName")}</Label>
-                  <Input
-                    id="quick-add-name"
-                    autoFocus
-                    value={quickAdd?.name ?? ""}
-                    onChange={(e) => setQuickAdd((q) => (q ? { ...q, name: e.target.value } : q))}
-                  />
-                </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {quickAdd?.kind === "supplements" ? t("recipes.quickAddSupplementHint") : t("recipes.quickAddIngredientHint")}
-                </p>
-                {quickAddError && <p className="text-sm text-destructive">{quickAddError}</p>}
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => setQuickAdd(null)} disabled={quickAddSaving}>
-                    {t("recipes.cancel")}
-                  </Button>
-                  <Button type="submit" disabled={quickAddSaving || !quickAdd?.name.trim()}>
-                    {quickAddSaving ? t("recipes.quickAddSaving") : t("recipes.quickAddConfirm")}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
         </DialogContent>
       </Dialog>
     </div>

@@ -206,7 +206,7 @@ export function Dashboard() {
     { key: "Overview", label: t("nav.overview"), icon: LayoutDashboard, public: false },
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
-    { key: "Platform Ticket Mock", administrator: true, label: t("nav.platformTicketMock"), icon: MonitorUp, public: false },
+    { key: "Platform Ticket Mock", overlord: true, label: t("nav.platformTicketMock"), icon: MonitorUp, public: false },
     { key: "Reports", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
     { key: "Menu Items", administrator: true, manager: true, label: t("nav.menuItems"), icon: UtensilsCrossed, public: false },
     { key: "Menu Ingredients", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
@@ -216,7 +216,7 @@ export function Dashboard() {
   ];
 
   const navItems = allNavItems.filter((item) =>
-    item.public || (item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.administrator && (isPrivileged || (item.staff && isStaff)))
+    item.public || (item.overlord && isOverlord) || (!item.overlord && item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.overlord && !item.administrator && (isPrivileged || (item.staff && isStaff)))
   );
 
   // If the requested tab isn't allowed for this user, fall back to their first available tab.
@@ -307,7 +307,7 @@ export function Dashboard() {
           {isPrivileged && activeTab === "Overview" && <OverviewPage />}
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
-          {isAdministrator && activeTab === "Platform Ticket Mock" && <PlatformTicketMockPage />}
+          {isOverlord && activeTab === "Platform Ticket Mock" && <PlatformTicketMockPage />}
           {isAdministrator && activeTab === "Reports" && <SalesReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}

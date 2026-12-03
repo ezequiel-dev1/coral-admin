@@ -77,12 +77,14 @@ function cachedImageUrl(key: string): string {
   return hit && Date.now() - hit.at < IMAGE_URL_TTL_MS ? hit.url : "";
 }
 
-function MenuItemImage({
+export function MenuItemImage({
   imageKey,
   onPreview,
+  size = 40,
 }: {
   imageKey: string;
   onPreview?: (url: string) => void;
+  size?: number;
 }) {
   const [url, setUrl] = useState(() => cachedImageUrl(imageKey));
 
@@ -102,7 +104,7 @@ function MenuItemImage({
 
   if (!imageKey || !url) {
     return (
-      <div className="flex h-10 w-10 items-center justify-center rounded-md bg-[var(--surface-muted)] text-[var(--text-muted)]">
+      <div style={{ width: size, height: size }} className="flex shrink-0 items-center justify-center rounded-md bg-[var(--surface-muted)] text-[var(--text-muted)]">
         <ImageOff size={16} />
       </div>
     );
@@ -119,7 +121,8 @@ function MenuItemImage({
       <img
         src={url}
         alt=""
-        className="h-10 w-10 cursor-pointer rounded-md object-cover transition-transform hover:scale-105"
+        style={{ width: size, height: size }}
+        className="cursor-pointer rounded-md object-cover transition-transform hover:scale-105"
       />
     </button>
   );

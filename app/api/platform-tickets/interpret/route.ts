@@ -1,6 +1,6 @@
 import { DetectDocumentTextCommand, TextractClient } from "@aws-sdk/client-textract";
 import { NextRequest, NextResponse } from "next/server";
-import { isPosRequest } from "@/app/lib/adminAuth";
+import { isOverlordRequest } from "@/app/lib/adminAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +9,7 @@ const textract = new TextractClient({ region: "us-east-1" });
 
 /** Reads a single order photo. Images are deliberately not persisted. */
 export async function POST(request: NextRequest) {
-  if (!isPosRequest(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  if (!isOverlordRequest(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   let form: FormData;
   try { form = await request.formData(); } catch { return NextResponse.json({ error: "Expected an image upload" }, { status: 400 }); }
   const image = form.get("image");
