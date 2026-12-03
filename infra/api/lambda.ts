@@ -209,11 +209,12 @@ export async function handler(event: ApiEvent): Promise<ApiResult> {
     }
 
     // Raw body must be preserved exactly: the webhook verifies Stripe's
-    // signature over it.
-    let body: string | undefined;
+    // signature over it, and image uploads (multipart) are binary, so a
+    // base64 body is passed on as bytes, never decoded to a UTF-8 string.
+    let body: BodyInit | undefined;
     if (method !== "GET" && method !== "HEAD" && event.body !== undefined) {
       body = event.isBase64Encoded
-        ? Buffer.from(event.body, "base64").toString("utf8")
+        ? Uint8Array.from(Buffer.from(event.body, "base64"))
         : event.body;
     }
 

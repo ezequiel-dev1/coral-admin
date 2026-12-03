@@ -52,6 +52,7 @@ import {
   type ServiceType,
 } from "../lib/dynamodb";
 import { UBER_FEATURES_ENABLED } from "../lib/features";
+import { extractPlatformTicketFields, todayIso, type PlatformTicketFields } from "../lib/platformTicketFields";
 import {
   TAKEOUT_LABEL,
   adjustmentsOf,
@@ -692,11 +693,14 @@ function matchTicketLines(text: string, menuItems: MenuItem[]): TicketLine[] {
   return Array.from(matches.values());
 }
 
+const EMPTY_TICKET_FIELDS = (): PlatformTicketFields => ({ customerName: "", date: todayIso(), time: "", instructions: "", allergies: "" });
 function PlatformTicketsPanel({ menuItems, server, onSent, t }: { menuItems: MenuItem[]; server: string; onSent: () => Promise<void>; t: T }) {
   const [open, setOpen] = useState(false);
-  const [platform, setPlatform] = useState<"uber-eats" | "didi">("uber-eats");
+  const [platform, setPlatform] = useState<"uber-eats" | "didi" | "rappi">("uber-eats");
+  const platformName = platform === "uber-eats" ? "Uber Eats" : platform === "didi" ? "DiDi Food" : "Rappi";
   const [text, setText] = useState("");
   const [lines, setLines] = useState<TicketLine[]>([]);
+  const [fields, setFields] = useState<PlatformTicketFields>(EMPTY_TICKET_FIELDS());
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -719,10 +723,16 @@ function PlatformTicketsPanel({ menuItems, server, onSent, t }: { menuItems: Men
       const response = await authedFetch("/api/platform-tickets/interpret", { method: "POST", body: form });
       const body = await response.json() as { text?: string; error?: string };
       if (!response.ok || !body.text) throw new Error(body.error || t("orders.platform.readFailed"));
-      setText(body.text); setLines(matchTicketLines(body.text, menuItems)); stopCamera();
+      setText(body.text); setLines(matchTicketLines(body.text, menuItems)); setFields(extractPlatformTicketFields(body.text)); stopCamera();
     } catch (err) { setError(err instanceof Error ? err.message : t("orders.platform.readFailed")); }
     finally { setReading(false); }
   }
+  /** Forgets everything read from the last photo. */
+  function resetCapture() { setText(""); setLines([]); setFields(EMPTY_TICKET_FIELDS()); setError(""); }
+  /** Discards the recognized order and reopens the camera for a new photo. */
+  function retake() { resetCapture(); requestAnimationFrame(() => void startCamera()); }
+  /** Cancel, the close button or a click outside: forget the data so the next capture starts fresh. */
+  function closeCapture() { stopCamera(); resetCapture(); setOpen(false); }
   async function snapshot() {
     const source = video.current;
     if (!source?.videoWidth) return setError(t("orders.platform.waitForCamera"));
@@ -738,21 +748,21 @@ function PlatformTicketsPanel({ menuItems, server, onSent, t }: { menuItems: Men
         const item = menuItems.find((candidate) => candidate.id === line.menuItemId)!;
         return { lineId: newLineId(), menuItemId: item.id, name: item.name, unitPrice: parsePrice(item.price), basePrice: parsePrice(item.price), quantity: Math.max(1, line.quantity), modifiers: [] };
       });
-      const order = withTotals({ ...blankOrder("takeout", TAKEOUT_LABEL, server), id: `platform-${crypto.randomUUID()}`, source: "platform-ticket", platform, platformTicketText: text, customerName: platform === "uber-eats" ? "Uber Eats" : "DiDi Food", items, status: "paid", paymentMethod: "other", paidAt: new Date().toISOString(), notes: `${platform === "uber-eats" ? "Uber Eats" : "DiDi Food"} ticket` });
+      const order = withTotals({ ...blankOrder("takeout", TAKEOUT_LABEL, server), id: `platform-${crypto.randomUUID()}`, source: "platform-ticket", platform, platformTicketText: text, customerName: fields.customerName.trim() || platformName, platformOrderedAt: [fields.date, fields.time].filter(Boolean).join(" "), items, status: "paid", paymentMethod: "other", paidAt: new Date().toISOString(), notes: fields.instructions.trim(), allergies: fields.allergies.trim() || undefined });
       const saved = await saveOrder(order);
       const response = await authedFetch(`/api/pos/v1/orders/${encodeURIComponent(saved.id)}/print-jobs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clientRequestId: crypto.randomUUID(), destination: "kitchen" }) });
       if (!response.ok) throw new Error(t("orders.platform.queueFailed"));
-      stopCamera(); setOpen(false); setText(""); setLines([]); await onSent();
+      stopCamera(); setOpen(false); setText(""); setLines([]); setFields(EMPTY_TICKET_FIELDS()); await onSent();
     } catch (err) { setError(err instanceof Error ? err.message : t("orders.platform.sendFailed")); }
     finally { setSending(false); }
   }
   return <section className="rounded-xl border border-input bg-[var(--surface)] p-5">
     <h2 className="text-lg font-semibold">{t("orders.platform.title")}</h2><p className="mt-1 text-sm text-[var(--text-muted)]">{t("orders.platform.description")}</p>
-    <Button className="mt-4" onClick={() => { setOpen(true); requestAnimationFrame(() => void startCamera()); }}><Camera size={16} /> {t("orders.platform.capture")}</Button>
-    <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) stopCamera(); }}><DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>{t("orders.platform.captureTitle")}</DialogTitle></DialogHeader>
-      {!text ? <div className="grid gap-3"><div className="flex gap-2"><Button variant={platform === "uber-eats" ? "default" : "outline"} onClick={() => setPlatform("uber-eats")}>Uber Eats</Button><Button variant={platform === "didi" ? "default" : "outline"} onClick={() => setPlatform("didi")}>DiDi Food</Button></div><video ref={video} className="max-h-80 w-full rounded-lg bg-black object-contain" playsInline muted /><div className="flex flex-wrap gap-2"><Button onClick={snapshot} disabled={reading}>{reading ? <Loader2 className="animate-spin" size={15} /> : <Camera size={15} />} {t("orders.platform.snapshot")}</Button><Button variant="outline" onClick={() => void startCamera()}>{t("orders.platform.restartCamera")}</Button><label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-sm font-medium">{t("orders.platform.choosePhoto")}<input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { const file = event.target.files?.[0]; if (file) void interpret(file); }} /></label></div></div>
-      : <div className="grid gap-4"><div><Label>{t("orders.platform.recognizedText")}</Label><textarea className={`${textareaClass} mt-1 min-h-28`} value={text} onChange={(event) => { setText(event.target.value); setLines(matchTicketLines(event.target.value, menuItems)); }} /></div><div><Label>{t("orders.platform.reviewItems")}</Label><div className="mt-1 grid gap-2">{lines.map((line, index) => <div key={`${line.menuItemId}-${index}`} className="flex gap-2"><Input className="w-16" type="number" min="1" value={line.quantity} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, quantity: Math.max(1, Number(event.target.value) || 1) } : candidate))} /><select className={`${selectClass} flex-1`} value={line.menuItemId} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, menuItemId: event.target.value } : candidate))}>{menuItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><Button variant="outline" size="sm" onClick={() => setLines((current) => current.filter((_, i) => i !== index))}>{t("orders.platform.remove")}</Button></div>)}</div><Button className="mt-2" variant="outline" size="sm" onClick={() => setLines((current) => [...current, { menuItemId: menuItems[0]?.id ?? "", quantity: 1, source: "manual" }])} disabled={!menuItems.length}>{t("orders.platform.addMenuItem")}</Button></div></div>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}<DialogFooter><Button variant="outline" onClick={() => { stopCamera(); setOpen(false); }}>{t("orders.platform.cancel")}</Button>{text && <Button onClick={() => void sendToKitchen()} disabled={sending || !lines.length}>{sending ? <Loader2 className="animate-spin" size={15} /> : <Printer size={15} />} {t("orders.platform.queueKitchen")}</Button>}</DialogFooter>
+    <Button className="mt-4" onClick={() => { resetCapture(); setOpen(true); requestAnimationFrame(() => void startCamera()); }}><Camera size={16} /> {t("orders.platform.capture")}</Button>
+    <Dialog open={open} onOpenChange={(next) => { if (next) setOpen(true); else closeCapture(); }}><DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl"><DialogHeader><DialogTitle>{t("orders.platform.captureTitle")}</DialogTitle></DialogHeader>
+      {!text ? <div className="grid gap-3"><div className="flex gap-2"><Button variant={platform === "uber-eats" ? "default" : "outline"} onClick={() => setPlatform("uber-eats")}>Uber Eats</Button><Button variant={platform === "didi" ? "default" : "outline"} onClick={() => setPlatform("didi")}>DiDi Food</Button><Button variant={platform === "rappi" ? "default" : "outline"} onClick={() => setPlatform("rappi")}>Rappi</Button></div><video ref={video} className="max-h-80 w-full rounded-lg bg-black object-contain" playsInline muted /><div className="flex flex-wrap gap-2"><Button onClick={snapshot} disabled={reading}>{reading ? <Loader2 className="animate-spin" size={15} /> : <Camera size={15} />} {t("orders.platform.snapshot")}</Button><Button variant="outline" onClick={() => void startCamera()}>{t("orders.platform.restartCamera")}</Button><label className="inline-flex h-9 cursor-pointer items-center rounded-md border border-input px-3 text-sm font-medium">{t("orders.platform.choosePhoto")}<input className="sr-only" type="file" accept="image/*" capture="environment" onChange={(event) => { const file = event.target.files?.[0]; if (file) void interpret(file); }} /></label></div></div>
+      : <div className="grid gap-4"><div><Label>{t("orders.platform.recognizedText")}</Label><textarea className={`${textareaClass} mt-1 min-h-28`} value={text} onChange={(event) => { setText(event.target.value); setLines(matchTicketLines(event.target.value, menuItems)); setFields(extractPlatformTicketFields(event.target.value)); }} /></div><div className="grid gap-3 sm:grid-cols-3"><div className="sm:col-span-3"><Label>{t("orders.platform.customerName")}</Label><Input className="mt-1" value={fields.customerName} onChange={(event) => setFields((f) => ({ ...f, customerName: event.target.value }))} /></div><div><Label>{t("orders.platform.orderDate")}</Label><Input className="mt-1" type="date" value={fields.date} onChange={(event) => setFields((f) => ({ ...f, date: event.target.value }))} /></div><div><Label>{t("orders.platform.orderTime")}</Label><Input className="mt-1" type="time" value={fields.time} onChange={(event) => setFields((f) => ({ ...f, time: event.target.value }))} /></div><div className="sm:col-span-3"><Label>{t("orders.platform.instructions")}</Label><textarea className={`${textareaClass} mt-1 min-h-16`} placeholder={t("orders.platform.instructionsPlaceholder")} value={fields.instructions} onChange={(event) => setFields((f) => ({ ...f, instructions: event.target.value }))} /></div><div className="sm:col-span-3"><Label>{t("orders.platform.allergies")}</Label><textarea className={`${textareaClass} mt-1 min-h-12`} placeholder={t("orders.platform.allergiesPlaceholder")} value={fields.allergies} onChange={(event) => setFields((f) => ({ ...f, allergies: event.target.value }))} /></div></div><div><Label>{t("orders.platform.reviewItems")}</Label><div className="mt-1 grid gap-2">{lines.map((line, index) => <div key={`${line.menuItemId}-${index}`} className="flex gap-2"><Input className="w-16" type="number" min="1" value={line.quantity} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, quantity: Math.max(1, Number(event.target.value) || 1) } : candidate))} /><select className={`${selectClass} flex-1`} value={line.menuItemId} onChange={(event) => setLines((current) => current.map((candidate, i) => i === index ? { ...candidate, menuItemId: event.target.value } : candidate))}>{menuItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><Button variant="outline" size="sm" onClick={() => setLines((current) => current.filter((_, i) => i !== index))}>{t("orders.platform.remove")}</Button></div>)}</div><Button className="mt-2" variant="outline" size="sm" onClick={() => setLines((current) => [...current, { menuItemId: menuItems[0]?.id ?? "", quantity: 1, source: "manual" }])} disabled={!menuItems.length}>{t("orders.platform.addMenuItem")}</Button></div></div>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}<DialogFooter><Button variant="outline" onClick={closeCapture}>{t("orders.platform.cancel")}</Button>{text && <Button variant="outline" onClick={retake} disabled={sending}><RotateCcw size={15} /> {t("orders.platform.retake")}</Button>}{text && <Button onClick={() => void sendToKitchen()} disabled={sending || !lines.length}>{sending ? <Loader2 className="animate-spin" size={15} /> : <Printer size={15} />} {t("orders.platform.queueKitchen")}</Button>}</DialogFooter>
     </DialogContent></Dialog>
   </section>;
 }

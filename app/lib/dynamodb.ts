@@ -580,10 +580,14 @@ export type Order = {
   // --- Order module ---
   serviceType?: ServiceType;
   source?: OrderSource;
-  /** Name shown by the marketplace tablet (for example Uber Eats or DiDi Food). */
-  platform?: "uber-eats" | "didi";
+  /** Name shown by the marketplace tablet (for example Uber Eats, DiDi Food or Rappi). */
+  platform?: "uber-eats" | "didi" | "rappi";
   /** Text recognized from the platform tablet, retained with the order for review. */
   platformTicketText?: string;
+  /** When the platform received the order, as shown on its tablet ("YYYY-MM-DD HH:mm"). */
+  platformOrderedAt?: string;
+  /** Allergies read from the platform tablet, printed in their own block on the kitchen ticket. */
+  allergies?: string;
   /** Marketplace order UUID, used to make webhook delivery idempotent. */
   uberOrderId?: string;
   uberDisplayId?: string;

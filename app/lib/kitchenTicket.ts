@@ -80,7 +80,13 @@ export function buildKitchenTicket(
     lines.push({ text: toPrinterText(t("kitchenTicket.takeout").toUpperCase()), bold: true, size: 2 });
     if (order.source === "uber-eats" || order.platform === "uber-eats") lines.push({ text: "*** UBER EATS ***", align: "center", bold: true });
     if (order.platform === "didi") lines.push({ text: "*** DIDI FOOD ***", align: "center", bold: true });
+    if (order.platform === "rappi") lines.push({ text: "*** RAPPI ***", align: "center", bold: true });
     if (order.customerName) lines.push(field(t("kitchenTicket.customer").toUpperCase(), order.customerName, true));
+    if (order.platformOrderedAt) lines.push(field(t("kitchenTicket.orderedAt").toUpperCase(), order.platformOrderedAt));
+    if (order.allergies?.trim()) {
+      lines.push({ text: toPrinterText(`!!! ${t("kitchenTicket.allergies").toUpperCase()} !!!`), align: "center", bold: true });
+      for (const part of wrap(toPrinterText(order.allergies.trim()), PRINT_COLUMNS)) lines.push({ text: part, bold: true });
+    }
   } else {
     lines.push(field(t("kitchenTicket.table").toUpperCase(), tableText, true));
   }
