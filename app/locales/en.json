@@ -183,6 +183,8 @@
   },
   "kitchenTicket": {
     "title": "Kitchen",
+    "restaurantTitle": "Restaurant",
+    "deliveryTitle": "Delivery",
     "platform": "Platform",
     "table": "Table",
     "server": "Server",

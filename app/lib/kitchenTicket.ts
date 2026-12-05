@@ -68,6 +68,7 @@ export function buildKitchenTicket(
   tableText: string,
   now: Date = new Date(),
   includeCopy = true,
+  titleKey = "kitchenTicket.title",
 ): PrintJob {
   const platformOrder = order.serviceType === "platform";
   // Platform orders print like takeout (customer, allergies) plus the platform banner.
@@ -76,7 +77,7 @@ export function buildKitchenTicket(
 
   // ---- header -------------------------------------------------------------
   lines.push(STARS);
-  lines.push({ text: toPrinterText(t("kitchenTicket.title").toUpperCase()), align: "center", bold: true, size: 2 });
+  lines.push({ text: toPrinterText(t(titleKey).toUpperCase()), align: "center", bold: true, size: 2 });
   lines.push(DOTS);
   if (takeout) {
     lines.push({ text: toPrinterText(t(platformOrder ? "kitchenTicket.platform" : "kitchenTicket.takeout").toUpperCase()), bold: true, size: 2 });
@@ -159,4 +160,24 @@ export function buildKitchenTicket(
 
   // No logo: the print agent only prints it on the register printer.
   return { printer: "kitchen", lines, feed: 4, cut: true };
+}
+
+/** Platform orders print one identical ticket per station; only the title differs. */
+export const PLATFORM_TICKET_TITLE_KEYS = ["kitchenTicket.title", "kitchenTicket.restaurantTitle", "kitchenTicket.deliveryTitle"] as const;
+
+export function isPlatformOrder(order: Order): boolean {
+  return order.serviceType === "platform" || order.source === "uber-eats" || !!order.platform;
+}
+
+/** Kitchen, Restaurant and Delivery copies for platform orders; a single kitchen ticket otherwise. */
+export function buildKitchenTickets(
+  order: Order,
+  menuItemOf: (menuItemId: string) => KitchenMenuItem | undefined,
+  t: T,
+  tableText: string,
+  now: Date = new Date(),
+  includeCopy = true,
+): PrintJob[] {
+  const keys = isPlatformOrder(order) ? PLATFORM_TICKET_TITLE_KEYS : (["kitchenTicket.title"] as const);
+  return keys.map((key) => buildKitchenTicket(order, menuItemOf, t, tableText, now, includeCopy, key));
 }

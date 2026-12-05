@@ -81,7 +81,7 @@ import { MenuItemThumb } from "./MenuItemThumb";
 import { tableName } from "../lib/tableName";
 import { authedFetch } from "../lib/apiFetch";
 import { printAgent, canUsePrintAgent } from "../lib/printAgent";
-import { buildKitchenTicket } from "../lib/kitchenTicket";
+import { buildKitchenTickets } from "../lib/kitchenTicket";
 import { buildSaleTicket } from "../lib/saleTicket";
 import { fetchOrderAudit, recordOrderAudit, type AuditEvent } from "../lib/audit";
 
@@ -177,7 +177,9 @@ export function OrdersPage() {
       ]);
       setMenuItems(items.map((i) => ({ ...i, available: isMenuItemAvailable(i, ingredients) })));
       setIngredients(ingredients);
-      setOrders(ords);
+      // Only today's orders (local time) are shown on this page.
+      const today = todayIso();
+      setOrders(ords.filter((o) => o.createdAt && todayIso(new Date(o.createdAt)) === today));
       setError("");
     } catch (err) {
       console.error("Failed to load orders:", err);
@@ -352,11 +354,12 @@ export function OrdersPage() {
       const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
       const printedOrder = await claimOrderTicketPrint(selectedOrder.id);
       setSelectedOrder(printedOrder);
-      const result = await printAgent.print(
-        buildKitchenTicket(printedOrder, (id) => menuItemById.get(id), t, printedOrder.serviceType === "takeout" ? t("orders.takeout") : tableName(t, printedOrder.tableLabel)),
-      );
-      if (!result.ok) {
-        setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"));
+      for (const job of buildKitchenTickets(printedOrder, (id) => menuItemById.get(id), t, printedOrder.serviceType === "takeout" ? t("orders.takeout") : tableName(t, printedOrder.tableLabel))) {
+        const result = await printAgent.print(job);
+        if (!result.ok) {
+          setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"));
+          break;
+        }
       }
     } catch (err) {
       console.error("Kitchen ticket reprint failed:", err);
@@ -404,8 +407,10 @@ export function OrdersPage() {
         const menuItems = await fetchMenuItems();
         const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
         const printedOrder = await claimOrderTicketPrint(order.id);
-        const result = await printAgent.print(buildKitchenTicket(printedOrder, (id) => menuItemById.get(id), t, "Uber Eats"));
-        if (!result.ok) setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"));
+        for (const job of buildKitchenTickets(printedOrder, (id) => menuItemById.get(id), t, "Uber Eats")) {
+          const result = await printAgent.print(job);
+          if (!result.ok) { setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed")); break; }
+        }
       }
       await load();
     } catch (err) { console.error("Uber workflow update failed:", err); setError(t("orders.actionError")); }
@@ -553,6 +558,7 @@ export function OrdersPage() {
                     <div onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                       <OrderDetailsPanel
                         order={selectedOrder}
+                        menuItems={menuItems}
                         t={t}
                         busy={busy}
                         onReprint={reprintSelectedOrder}
@@ -580,6 +586,7 @@ export function OrdersPage() {
       {visible.length > 0 && (
         <OrderDetailsPanel
           order={selectedOrder}
+          menuItems={menuItems}
           t={t}
           busy={busy}
           onReprint={reprintSelectedOrder}
@@ -808,8 +815,15 @@ function AuditDetails({ details }: { details: Record<string, unknown> }) {
   );
 }
 
+/** Description of a combo menu item (category "Combos"), or "" for anything else. */
+function comboDescription(menuItems: MenuItem[], menuItemId: string): string {
+  const item = menuItems.find((m) => m.id === menuItemId);
+  return item && item.category?.trim().toLowerCase() === "combos" ? (item.description ?? "").trim() : "";
+}
+
 function OrderDetailsPanel({
   order,
+  menuItems = [],
   t,
   busy,
   onReprint,
@@ -823,6 +837,7 @@ function OrderDetailsPanel({
   className = "",
 }: {
   order: Order | null;
+  menuItems?: MenuItem[];
   t: T;
   busy: boolean;
   onReprint: () => void;
@@ -871,6 +886,7 @@ function OrderDetailsPanel({
             <span>{item.quantity}×</span>
             <div>
               <p>{item.name}</p>
+              {comboDescription(menuItems, item.menuItemId) && <small>{comboDescription(menuItems, item.menuItemId)}</small>}
               {(item.modifiers ?? []).length > 0 && <small>{(item.modifiers ?? []).map((modifier) => modifier.name).join(", ")}</small>}
               {item.instructions && <small>“{item.instructions}”</small>}
             </div>
@@ -1213,20 +1229,22 @@ function OrderEditor({
       if (canUsePrintAgent()) {
         const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
         const printedOrder = await claimOrderTicketPrint(saved.id);
-        const job = buildKitchenTicket(
+        const jobs = buildKitchenTickets(
           printedOrder,
           (id) => menuItemById.get(id),
           t,
           tableName(t, printedOrder.tableLabel),
         );
-        const result = await printAgent.print(job);
-        if (!result.ok) {
-          // Stay on the order so the waiter sees the problem and can resend.
-          setMessage({
-            kind: "error",
-            text: result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"),
-          });
-          return;
+        for (const job of jobs) {
+          const result = await printAgent.print(job);
+          if (!result.ok) {
+            // Stay on the order so the waiter sees the problem and can resend.
+            setMessage({
+              kind: "error",
+              text: result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"),
+            });
+            return;
+          }
         }
       }
       onClose(); // back to the orders list
@@ -1424,6 +1442,9 @@ function OrderEditor({
                     >
                       <MenuItemThumb imageKey={item.imageKey} />
                       <span className="line-clamp-2 text-sm font-medium">{item.name}</span>
+                      {item.category.trim().toLowerCase() === "combos" && item.description?.trim() && (
+                        <span className="text-xs text-[var(--text-muted)]">{item.description.trim()}</span>
+                      )}
                       {item.category && (
                         <span className="text-xs text-[var(--text-muted)]">{item.category}</span>
                       )}
@@ -1471,13 +1492,12 @@ function OrderEditor({
                   </Label>
                   <div className="grid grid-cols-2 gap-2">
                     {SEATING_SPOTS.map((spot) => {
-                      const unavailable = occupiedLabels.has(spot.id) && spot.id !== initial.tableLabel;
                       const selected = draft.tableLabel === spot.id;
                       return (
                         <Button
                           key={spot.id}
                           variant="outline"
-                          disabled={readOnly || unavailable}
+                          disabled={readOnly}
                           aria-pressed={selected}
                           onClick={() => update({ tableLabel: spot.id, seat: undefined })}
                           className={`h-auto min-h-14 flex-col gap-0.5 py-2 ${choiceClass(selected)}`}
@@ -1536,6 +1556,16 @@ function OrderEditor({
               )}
             </section>
           )}
+          {itemsOnly && serviceType === "platform" && (
+            <div className="grid gap-1 border-b border-input pb-3">
+              <Label>{t("orders.wizardCustomer")}</Label>
+              <Input
+                value={draft.customerName ?? ""}
+                disabled={readOnly}
+                onChange={(e) => update({ customerName: e.target.value })}
+              />
+            </div>
+          )}
           <h2 className="text-base font-semibold">{t("orders.orderPanel")}</h2>
 
           {auditEvents.length > 0 && (
@@ -1565,6 +1595,9 @@ function OrderEditor({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="text-sm font-medium">{line.name}</p>
+                        {comboDescription(menuItems, line.menuItemId) && (
+                          <p className="text-xs text-[var(--text-muted)]">{comboDescription(menuItems, line.menuItemId)}</p>
+                        )}
                         {(line.modifiers ?? []).length > 0 && (
                           <p className="text-xs text-[var(--text-muted)]">
                             {(line.modifiers ?? []).map((m) => m.name).join(", ")}

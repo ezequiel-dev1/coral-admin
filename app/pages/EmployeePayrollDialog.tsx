@@ -32,6 +32,7 @@ import { PayrollReceiptsPrint } from "./PayrollReceiptsPrint";
 
 type Values = {
   extraHours: string;
+  daysWorked: string;
   restDaysPaid: string;
   paymentMethod: ReceiptPayMethod;
   paymentMethodOther: string;
@@ -41,7 +42,7 @@ type Values = {
   deductionsNote: string;
 };
 
-const EMPTY: Values = { extraHours: "", restDaysPaid: "0", paymentMethod: "cash", paymentMethodOther: "", otherPay: "", otherPayNote: "", deductions: "", deductionsNote: "" };
+const EMPTY: Values = { extraHours: "", daysWorked: "", restDaysPaid: "0", paymentMethod: "cash", paymentMethodOther: "", otherPay: "", otherPayNote: "", deductions: "", deductionsNote: "" };
 
 function amount(v: string): number {
   const n = parseFloat(v);
@@ -90,6 +91,7 @@ export function EmployeePayrollDialog({
           r
             ? {
                 extraHours: r.extraHours ? String(r.extraHours) : "",
+                daysWorked: r.daysWorked !== workingDaysInRange(weekStart, weekEnd) ? String(r.daysWorked) : "",
                 restDaysPaid: String(r.restDaysPaid ?? 0),
                 paymentMethod: r.paymentMethod,
                 paymentMethodOther: r.paymentMethodOther ?? "",
@@ -119,7 +121,8 @@ export function EmployeePayrollDialog({
   const ready = loadedFor === loadKey && !!employee;
   const methodMissing = values.paymentMethod === "other" && values.paymentMethodOther.trim() === "";
   const invalid = otherPayMissing || deductionsMissing || methodMissing;
-  const daysWorked = workingDaysInRange(weekStart, weekEnd);
+  const defaultDays = workingDaysInRange(weekStart, weekEnd);
+  const daysWorked = values.daysWorked === "" ? defaultDays : Math.min(7, amount(values.daysWorked));
   const invalidRange = weekStart > weekEnd;
 
   const set = (patch: Partial<Values>) => setValues((v) => ({ ...v, ...patch }));
@@ -263,9 +266,11 @@ export function EmployeePayrollDialog({
                 <Input
                   type="number"
                   min={0}
+                  max={7}
+                  step="0.5"
                   className={numClass}
-                  value={daysWorked}
-                  readOnly
+                  value={values.daysWorked === "" ? defaultDays : values.daysWorked}
+                  onChange={(e) => set({ daysWorked: e.target.value === String(defaultDays) ? "" : e.target.value })}
                 />
               </div>
             </div>

@@ -183,6 +183,8 @@
   },
   "kitchenTicket": {
     "title": "Cocina",
+    "restaurantTitle": "Restaurante",
+    "deliveryTitle": "Entrega",
     "platform": "Plataforma",
     "table": "Mesa",
     "server": "Mesero",
