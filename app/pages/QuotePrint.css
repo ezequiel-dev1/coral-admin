@@ -1,0 +1,53 @@
+/* ============================================================
+   Quote ("Cotización de servicios privados", Letter page). Mirrors the Word template.
+   ============================================================ */
+.qt-sheet{position:relative;width:816px;min-height:1056px;box-sizing:border-box;background:#fff;color:#252525;box-shadow:0 10px 40px rgba(0,0,0,.4);padding:40px 56px 64px;font-family:Arial,"Helvetica Neue",sans-serif;font-size:13px;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.qt-head{display:flex;justify-content:space-between;align-items:center}
+.qt-logo{width:230px;height:auto}
+.qt-head-title{text-align:right;display:grid}
+.qt-head-title strong{font-size:24px;color:#3756AA}
+.qt-head-title span{font-size:11px;font-weight:700;color:#F47C59}
+.qt-rule{height:4px;background:#F47C59;margin:8px 0 0}
+.qt-proposal{font-size:20px;margin:16px 0 4px}
+.qt-intro{color:#6E6E6E;font-size:12.5px;margin:0 0 12px}
+.qt-meta{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #D9D9D9}
+.qt-meta div{display:grid;text-align:center;border-left:1px solid #D9D9D9}
+.qt-meta div:first-child{border-left:0}
+.qt-meta span{background:#3756AA;color:#fff;font-size:10px;font-weight:700;padding:6px 4px}
+.qt-meta strong{font-size:12px;padding:8px 4px}
+.qt-label{margin:18px 0 6px;font-size:11px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:#3756AA}
+.qt-grid,.qt-items,.qt-totals{width:100%;border-collapse:collapse}
+.qt-grid th,.qt-grid td,.qt-items th,.qt-items td,.qt-totals th,.qt-totals td{border:1px solid #D9D9D9;padding:7px 10px;vertical-align:middle}
+.qt-grid th{width:24%;text-align:left;background:#EAF0FC;color:#3756AA;font-size:12px}
+.qt-cond th{background:#FDE8DF;width:19%}
+.qt-items th{background:#3756AA;color:#fff;font-size:10.5px;text-align:center}
+.qt-items td{text-align:center}
+.qt-items td.qt-left{text-align:left}
+.qt-items tr:nth-child(even) td{background:#F8FAFE}
+.qt-totals{width:300px;margin:8px 0 0 auto}
+.qt-totals th{text-align:right}
+.qt-totals td{text-align:right;font-weight:700}
+.qt-grand th,.qt-grand td{background:#F47C59;color:#fff}
+.qt-bullets{margin:0;padding-left:16px}
+.qt-bullets li{margin:0 0 4px}
+.qt-bullets li::marker{color:#F47C59}
+.qt-sublist{margin:3px 0 6px;padding-left:18px;list-style:disc}
+.qt-sublist li{margin:0 0 2px}
+.qt-accept{text-align:center;margin-top:20px}
+.qt-accept h3{margin:0 0 2px;font-size:14px;color:#3756AA}
+.qt-accept p{margin:0;color:#6E6E6E;font-size:11.5px}
+.qt-sign{display:grid;grid-template-columns:1fr 1fr;gap:48px;margin-top:44px;font-size:11px}
+.qt-sign div{display:grid;justify-items:center}
+.qt-sign span{display:block;width:80%;border-top:1px solid #252525;margin-bottom:6px}
+.qt-footer{position:absolute;left:0;right:0;bottom:24px;text-align:center;font-size:10px;color:#6E6E6E}
+.qt-keep,.qt-items tr{break-inside:avoid;page-break-inside:avoid}
+.quote-status{display:inline-block}
+@media print{
+  body:has(.qt-overlay) > *:not(.qt-overlay){display:none !important}
+  html:has(.qt-overlay),body:has(.qt-overlay){height:auto !important;overflow:visible !important;background:#fff !important}
+  .qt-overlay,.qt-overlay *{visibility:visible !important}
+  .qt-overlay{position:static !important;inset:auto !important;height:auto !important;overflow:visible !important;background:#fff !important;display:block !important}
+  .qt-overlay .pm-scroll{display:block;padding:0;gap:0}
+  .qt-sheet{width:100%;min-height:0;box-shadow:none;padding:0 0 40px}
+  .qt-footer{position:fixed;bottom:0}
+}

@@ -15,6 +15,7 @@ import { EmployeesPage } from "./pages/EmployeesPage";
 import { SalesReportPage } from "./pages/SalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
+import { QuotesPage } from "./pages/QuotesPage";
 import { PlatformTicketMockPage } from "./pages/PlatformTicketMockPage";
 import { authedFetch } from "./lib/apiFetch";
 import { OfflineSupport } from "./OfflineSupport";
@@ -27,6 +28,7 @@ import {
   Carrot,
   Users,
   Package,
+  FileText,
   ShoppingCart,
   ClipboardList,
   Bell,
@@ -53,7 +55,7 @@ export function Dashboard() {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useTranslation();
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -213,6 +215,7 @@ export function Dashboard() {
     { key: "Recipes", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
     { key: "Employees", administrator: true, label: t("nav.employees"), icon: Users, public: false },
     { key: "Assets", label: t("nav.assets"), icon: Package, public: false },
+    { key: "Quotes", label: t("nav.quotes"), icon: FileText, public: false },
   ];
 
   const navItems = allNavItems.filter((item) =>
@@ -314,6 +317,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
+          {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
         </div>
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>
           <DialogContent className="sm:max-w-sm">

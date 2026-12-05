@@ -31,6 +31,7 @@ export const TABLES = {
   employees: `${prefix}employees`,
   payrollReceipts: `${prefix}payroll-receipts`,
   assets: `${prefix}assets`,
+  quotes: `${prefix}quotes`,
   kitchenPrintJobs: `${prefix}kitchen-print-jobs`,
   kitchenPrinterStatus: `${prefix}kitchen-printer-status`,
   auditEvents: `${prefix}audit-events`,

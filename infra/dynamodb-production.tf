@@ -21,6 +21,7 @@ locals {
     "employees"              = { hash_key = "id", range_key = null }
     "payroll-receipts"       = { hash_key = "id", range_key = null }
     "assets"                 = { hash_key = "id", range_key = null }
+    "quotes"                 = { hash_key = "id", range_key = null }
     "loan-charges"           = { hash_key = "loanId", range_key = "chargeId" }
   }
 }
