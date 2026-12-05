@@ -61,3 +61,4 @@ infra/.terraform.lock.hcl
 certificates
 # temporary files
 /tmp/
+deliverables/
