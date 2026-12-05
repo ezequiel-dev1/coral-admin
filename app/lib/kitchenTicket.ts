@@ -69,7 +69,9 @@ export function buildKitchenTicket(
   now: Date = new Date(),
   includeCopy = true,
 ): PrintJob {
-  const takeout = order.serviceType === "takeout";
+  const platformOrder = order.serviceType === "platform";
+  // Platform orders print like takeout (customer, allergies) plus the platform banner.
+  const takeout = order.serviceType === "takeout" || platformOrder;
   const lines: (string | PrintLine)[] = [];
 
   // ---- header -------------------------------------------------------------
@@ -77,7 +79,7 @@ export function buildKitchenTicket(
   lines.push({ text: toPrinterText(t("kitchenTicket.title").toUpperCase()), align: "center", bold: true, size: 2 });
   lines.push(DOTS);
   if (takeout) {
-    lines.push({ text: toPrinterText(t("kitchenTicket.takeout").toUpperCase()), bold: true, size: 2 });
+    lines.push({ text: toPrinterText(t(platformOrder ? "kitchenTicket.platform" : "kitchenTicket.takeout").toUpperCase()), bold: true, size: 2 });
     if (order.source === "uber-eats" || order.platform === "uber-eats") lines.push({ text: "*** UBER EATS ***", align: "center", bold: true });
     if (order.platform === "didi") lines.push({ text: "*** DIDI FOOD ***", align: "center", bold: true });
     if (order.platform === "rappi") lines.push({ text: "*** RAPPI ***", align: "center", bold: true });

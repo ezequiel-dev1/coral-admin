@@ -19,7 +19,6 @@ import { SalesReportPage } from "./pages/SalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
-import { PlatformTicketMockPage } from "./pages/PlatformTicketMockPage";
 import { authedFetch } from "./lib/apiFetch";
 import { OfflineSupport } from "./OfflineSupport";
 import { Button } from "@/components/ui/button";
@@ -40,8 +39,10 @@ import {
   PanelLeftOpen,
   Settings,
   BarChart3,
-  MonitorUp,
   Clock,
+  ChevronDown,
+  Briefcase,
+  Soup,
   ScanFace,
 } from "lucide-react";
 
@@ -60,8 +61,9 @@ export function Dashboard() {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useTranslation();
   const [faceClockOpen, setFaceClockOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance", "Assets", "Quotes"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance", "Assets", "Quotes"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -214,24 +216,51 @@ export function Dashboard() {
     { key: "Overview", label: t("nav.overview"), icon: LayoutDashboard, public: false },
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
-    { key: "Platform Ticket Mock", overlord: true, label: t("nav.platformTicketMock"), icon: MonitorUp, public: false },
-    { key: "Reports", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
-    { key: "Menu Items", administrator: true, manager: true, label: t("nav.menuItems"), icon: UtensilsCrossed, public: false },
-    { key: "Menu Ingredients", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
-    { key: "Recipes", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
-    { key: "Employees", administrator: true, label: t("nav.employees"), icon: Users, public: false },
-    ...(APP_ENV === "uat" ? [{ key: "Attendance", administrator: true, manager: true, label: t("nav.attendance"), icon: Clock, public: false }] : []),
-    { key: "Assets", label: t("nav.assets"), icon: Package, public: false },
-    { key: "Quotes", label: t("nav.quotes"), icon: FileText, public: false },
+    { key: "Reports", group: "Management", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
+    // Items with a group are nested under that group in the sidebar ("Menu" or "Management").
+    { key: "Menu Items", group: "Menu", administrator: true, manager: true, label: t("nav.menuItems"), icon: Soup, public: false },
+    { key: "Menu Ingredients", group: "Menu", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
+    { key: "Recipes", group: "Menu", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
+    { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
+    ...(APP_ENV === "uat" ? [{ key: "Attendance", group: "Management", administrator: true, manager: true, label: t("nav.attendance"), icon: Clock, public: false }] : []),
+    { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
+    { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
   ];
 
   const navItems = allNavItems.filter((item) =>
-    item.public || (item.overlord && isOverlord) || (!item.overlord && item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.overlord && !item.administrator && (isPrivileged || (item.staff && isStaff)))
+    item.public || (item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.administrator && (isPrivileged || (item.staff && isStaff)))
   );
 
   // If the requested tab isn't allowed for this user, fall back to their first available tab.
   const activeTab = navItems.some((i) => i.key === tab) ? tab : navItems[0]?.key ?? tab;
-
+  // Sidebar entries: grouped pages nest under one parent that stays open while one of its pages is active.
+  // Pages inside a group are sorted alphabetically by their label in the current language.
+  type NavLeaf = (typeof navItems)[number];
+  type SidebarEntry =
+    | { kind: "item"; key: string; label: string; item: NavLeaf }
+    | { kind: "group"; key: string; label: string; icon: typeof UtensilsCrossed; children: NavLeaf[] };
+  const byLabel = (x: { label: string }, y: { label: string }) => x.label.localeCompare(y.label, lang);
+  const groupMeta: Record<string, { label: string; icon: typeof UtensilsCrossed }> = {
+    Menu: { label: t("nav.menu"), icon: UtensilsCrossed },
+    Management: { label: t("nav.management"), icon: Briefcase },
+  };
+  const sidebarEntries: SidebarEntry[] = [];
+  for (const item of navItems) {
+    const group = "group" in item ? item.group : undefined;
+    if (!group) {
+      sidebarEntries.push({ kind: "item", key: item.key, label: item.label, item });
+      continue;
+    }
+    const existing = sidebarEntries.find((e) => e.kind === "group" && e.key === group);
+    if (existing && existing.kind === "group") existing.children.push(item);
+    else sidebarEntries.push({ kind: "group", key: group, ...groupMeta[group], children: [item] });
+  }
+  for (const entry of sidebarEntries) if (entry.kind === "group") entry.children.sort(byLabel);
+  // Top-level entries keep their defined order, except Management, which always goes last.
+  const managementAt = sidebarEntries.findIndex((e) => e.kind === "group" && e.key === "Management");
+  if (managementAt >= 0) sidebarEntries.push(...sidebarEntries.splice(managementAt, 1));
+  // The collapsed (icon-only) sidebar has no room for groups, so it shows every page in the same order as the open one.
+  const collapsedItems = sidebarEntries.flatMap((e) => (e.kind === "group" ? e.children : [e.item]));
   return (
     <main className="app-shell">
       <OfflineSupport />
@@ -247,28 +276,55 @@ export function Dashboard() {
         </div>
         <nav aria-label="Main navigation">
           <TooltipProvider>
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const btn = (
-                <button
-                  key={item.key}
-                  className={activeTab === item.key ? "nav-item active" : "nav-item"}
-                  onClick={() => setTab(item.key)}
-                  title={sidebarOpen ? undefined : item.label}
-                >
-                  <span className="nav-icon"><Icon size={18} /></span>
-                  {sidebarOpen && item.label}
-                </button>
-              );
-              if (!sidebarOpen) {
+            {sidebarOpen ? sidebarEntries.map((entry) => {
+              if (entry.kind === "item") {
+                const Icon = entry.item.icon;
                 return (
-                  <Tooltip key={item.key}>
-                    <TooltipTrigger render={btn} />
-                    <TooltipContent side="right">{item.label}</TooltipContent>
-                  </Tooltip>
+                  <button key={entry.key} className={activeTab === entry.key ? "nav-item active" : "nav-item"} onClick={() => setTab(entry.key)}>
+                    <span className="nav-icon"><Icon size={18} /></span>
+                    {entry.label}
+                  </button>
                 );
               }
-              return btn;
+              const Icon = entry.icon;
+              const active = entry.children.some((c) => c.key === activeTab);
+              const isOpen = Boolean(openGroups[entry.key]) || active;
+              return (
+                <div key={entry.key} className="nav-group">
+                  <button
+                    className={active ? "nav-item active" : "nav-item"}
+                    onClick={() => setOpenGroups((open) => ({ ...open, [entry.key]: !isOpen }))}
+                    aria-expanded={isOpen}
+                  >
+                    <span className="nav-icon"><Icon size={18} /></span>
+                    {entry.label}
+                    <ChevronDown size={16} className={`nav-chevron ${isOpen ? "nav-chevron-open" : ""}`} />
+                  </button>
+                  {isOpen && entry.children.map((child) => {
+                    const ChildIcon = child.icon;
+                    return (
+                      <button key={child.key} className={activeTab === child.key ? "nav-item nav-sub active" : "nav-item nav-sub"} onClick={() => setTab(child.key)}>
+                        <span className="nav-icon"><ChildIcon size={16} /></span>
+                        {child.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            }) : collapsedItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Tooltip key={item.key}>
+                  <TooltipTrigger
+                    render={
+                      <button className={activeTab === item.key ? "nav-item active" : "nav-item"} onClick={() => setTab(item.key)} title={item.label}>
+                        <span className="nav-icon"><Icon size={18} /></span>
+                      </button>
+                    }
+                  />
+                  <TooltipContent side="right">{item.label}</TooltipContent>
+                </Tooltip>
+              );
             })}
           </TooltipProvider>
         </nav>
@@ -322,7 +378,6 @@ export function Dashboard() {
           {isPrivileged && activeTab === "Overview" && <OverviewPage />}
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
-          {isOverlord && activeTab === "Platform Ticket Mock" && <PlatformTicketMockPage />}
           {isAdministrator && activeTab === "Reports" && <SalesReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}

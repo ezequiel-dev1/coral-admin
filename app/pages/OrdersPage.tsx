@@ -17,6 +17,7 @@ import {
 import {
   ArrowLeft,
   Ban,
+  Check,
   ChevronRight,
   Loader2,
   Minus,
@@ -54,7 +55,9 @@ import {
 import { UBER_FEATURES_ENABLED } from "../lib/features";
 import { extractPlatformTicketFields, todayIso, type PlatformTicketFields } from "../lib/platformTicketFields";
 import {
+  PLATFORMS,
   TAKEOUT_LABEL,
+  platformName,
   adjustmentsOf,
   blankOrder,
   cancelOrder,
@@ -106,7 +109,7 @@ function displayStatus(o: Order): DisplayStatus {
 
 function statusVariant(status: DisplayStatus): "default" | "secondary" | "outline" | "destructive" {
   if (status === "open") return "default";
-  if (status === "held") return "secondary";
+  if (status === "held" || status === "sent") return "secondary";
   if (status === "cancelled") return "destructive";
   return "outline";
 }
@@ -124,6 +127,17 @@ function seatCountFor(tableLabel: string): number {
 // ===========================================================================
 
 type Filter = "active" | "held" | "paid" | "cancelled";
+/** "platform" is the legacy camera-capture tab; "platformOrders" lists orders created with the Platform option. */
+type OrdersTabKey = "orders" | "platform" | "platformOrders";
+const isPlatformOrder = (o: Order) => o.serviceType === "platform";
+/**
+ * Look of the service / table / platform choice buttons. Every Button variant is dark in this theme, so the
+ * selected option is told apart explicitly: brand blue with a ring, versus a light card for the rest.
+ */
+const choiceClass = (selected: boolean) =>
+  selected
+    ? "!border-[#3D4F9B] !bg-[#3D4F9B] !text-white ring-2 ring-[#3D4F9B]/30 hover:!bg-[#3D4F9B]"
+    : "!border-[var(--outline-border)] !bg-[var(--surface)] !text-[var(--ink)] hover:!bg-[var(--surface-3)]";
 
 export function OrdersPage() {
   const { t } = useTranslation();
@@ -138,7 +152,7 @@ export function OrdersPage() {
   const [uberEatsEnabled, setUberEatsEnabled] = useState(true);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("active");
-  const [ordersTab, setOrdersTab] = useState<"orders" | "platform">("orders");
+  const [ordersTab, setOrdersTab] = useState<OrdersTabKey>("orders");
   const [editing, setEditing] = useState<Order | null>(null);
   const [editingIsNew, setEditingIsNew] = useState(false);
   const [editingItemsOnly, setEditingItemsOnly] = useState(false);
@@ -188,8 +202,12 @@ export function OrdersPage() {
     getUberEatsEnabled().then(setUberEatsEnabled).catch((err) => console.error("Failed to load Uber Eats setting:", err));
   }, []);
 
+  const platformOrders = useMemo(() => orders.filter(isPlatformOrder), [orders]);
   const visible = useMemo(() => {
+    if (ordersTab === "platformOrders") return platformOrders;
     return orders.filter((o) => {
+      // Platform orders live in their own tab.
+      if (isPlatformOrder(o)) return false;
       // Marketplace orders have their own dispatch board above. They remain in
       // DynamoDB with every other order for reporting, but do not duplicate
       // the restaurant team's operational queue.
@@ -197,7 +215,7 @@ export function OrdersPage() {
       if (filter === "active") return o.status === "open";
       return o.status === filter;
     });
-  }, [orders, filter]);
+  }, [orders, filter, ordersTab, platformOrders]);
 
   const isManager = Boolean(user?.groups.some((group) => ["Manager", "Administrator", "Overlord"].includes(group)));
 
@@ -226,7 +244,7 @@ export function OrdersPage() {
   }
 
   const counts = useMemo(() => {
-    const restaurantOrders = orders.filter((o) => o.source !== "uber-eats");
+    const restaurantOrders = orders.filter((o) => o.source !== "uber-eats" && !isPlatformOrder(o));
     const c = { active: 0, held: 0, paid: 0, cancelled: 0 };
     for (const o of restaurantOrders) {
       if (o.status === "open") c.active++;
@@ -240,7 +258,7 @@ export function OrdersPage() {
   function changeFilter(nextFilter: Filter) {
     setFilter(nextFilter);
     const matches = orders.filter((order) => {
-      if (order.source === "uber-eats") return false;
+      if (order.source === "uber-eats" || isPlatformOrder(order)) return false;
       return nextFilter === "active" ? order.status === "open" : order.status === nextFilter;
     });
     setSelectedOrder(matches.length === 1 ? { ...matches[0], items: normalizeLines(matches[0].items) } : null);
@@ -263,16 +281,20 @@ export function OrdersPage() {
     setEditingItemsOnly(true);
   }
 
+  // Platform orders are shared work: anyone on the team may adjust or cancel one that was sent to the kitchen.
   const canEditSelectedOrder = Boolean(
     selectedOrder &&
-      (selectedOrder.status === "open" || selectedOrder.status === "held") &&
+      (isPlatformOrder(selectedOrder)
+        ? selectedOrder.status === "sent"
+        : (selectedOrder.status === "open" || selectedOrder.status === "held") &&
       [user?.name, user?.email]
         .filter((value): value is string => Boolean(value))
-        .some((value) => value.trim().toLocaleLowerCase() === selectedOrder.server.trim().toLocaleLowerCase())
+        .some((value) => value.trim().toLocaleLowerCase() === selectedOrder.server.trim().toLocaleLowerCase()))
   );
   const canCancelSelectedOrder = canEditSelectedOrder;
   const canSplitSelectedOrder = Boolean(
     selectedOrder &&
+      !isPlatformOrder(selectedOrder) &&
       (selectedOrder.status === "open" || selectedOrder.status === "held") &&
       selectedOrder.items.reduce((count, item) => count + item.quantity, 0) >= 2
   );
@@ -416,7 +438,7 @@ export function OrdersPage() {
     return (
       <>
         <section className="hero-row"><div><h1>{t("orders.title")}</h1><p className="subhead">{t("orders.platform.subtitle")}</p></div></section>
-        <OrdersTabs active={ordersTab} onChange={setOrdersTab} t={t} />
+        <OrdersTabs active={ordersTab} onChange={(tab) => { setOrdersTab(tab); setSelectedOrder(null); }} platformCount={platformOrders.length} t={t} />
         <PlatformTicketsPanel menuItems={menuItems} server={server} onSent={load} t={t} />
       </>
     );
@@ -438,8 +460,9 @@ export function OrdersPage() {
         </div>
       </section>
 
-      <OrdersTabs active={ordersTab} onChange={setOrdersTab} t={t} />
-      <div className="mb-3 flex flex-wrap gap-2">
+      <OrdersTabs active={ordersTab} onChange={(tab) => { setOrdersTab(tab); setSelectedOrder(null); }} platformCount={platformOrders.length} t={t} />
+      {ordersTab === "platformOrders" && <p className="mb-3 text-sm text-[var(--text-muted)]">{t("orders.platformHint")}</p>}
+      <div className={ordersTab === "platformOrders" ? "hidden" : "mb-3 flex flex-wrap gap-2"}>
         {filters.map((f) => (
           <button
             key={f}
@@ -470,7 +493,7 @@ export function OrdersPage() {
         </div>
       ) : visible.length === 0 ? (
         <p className="rounded-lg border border-dashed border-input bg-[var(--surface-muted)] px-3 py-6 text-center text-sm text-[var(--text-muted)]">
-          {t("orders.empty")}
+          {ordersTab === "platformOrders" ? t("orders.platformEmpty") : t("orders.empty")}
         </p>
       ) : (
         <div className="order-list grid gap-2">
@@ -495,8 +518,8 @@ export function OrdersPage() {
                   <div className="order-list-card-button text-left">
                     <div className="order-list-card-summary flex-1">
                       <p className="order-list-card-title text-sm font-semibold">
-                        {o.serviceType === "takeout"
-                          ? `${t("orders.takeout")}${o.customerName ? ` · ${o.customerName}` : ""}`
+                        {o.serviceType === "takeout" || isPlatformOrder(o)
+                          ? `${isPlatformOrder(o) ? platformName(o.platform) || t("orders.platformService") : t("orders.takeout")}${o.customerName ? ` · ${o.customerName}` : ""}`
                           : o.tableLabel ? tableName(t, o.tableLabel) : `${t("orders.table")} —`}
                         {o.splitLabel ? ` · ${o.splitLabel}` : ""}
                       </p>
@@ -657,16 +680,18 @@ export function OrdersPage() {
   );
 }
 
-// Platform tickets tab is hidden for now; set to true to bring it back.
+// The legacy camera-capture "Platform tickets" tab is hidden for now; set to true to bring it back.
 const SHOW_PLATFORM_TICKETS_TAB = false;
-function OrdersTabs({ active, onChange, t }: { active: "orders" | "platform"; onChange: (tab: "orders" | "platform") => void; t: T }) {
-  if (!SHOW_PLATFORM_TICKETS_TAB) return null;
+function OrdersTabs({ active, onChange, platformCount, t }: { active: OrdersTabKey; onChange: (tab: OrdersTabKey) => void; platformCount: number; t: T }) {
+  const tab = (key: OrdersTabKey, label: React.ReactNode) => (
+    <button role="tab" aria-selected={active === key} onClick={() => onChange(key)} className={`flex items-center gap-1 px-3 py-2 text-sm font-medium ${active === key ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}>{label}</button>
+  );
   return <div className="mb-4 flex gap-2 border-b border-input" role="tablist" aria-label="Order views">
-    <button role="tab" aria-selected={active === "orders"} onClick={() => onChange("orders")} className={`px-3 py-2 text-sm font-medium ${active === "orders" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}>{t("orders.title")}</button>
-    <button role="tab" aria-selected={active === "platform"} onClick={() => onChange("platform")} className={`flex items-center gap-1 px-3 py-2 text-sm font-medium ${active === "platform" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}><Camera size={15} /> {t("orders.platform.tab")}</button>
+    {tab("orders", t("orders.tabOrders"))}
+    {tab("platformOrders", `${t("orders.tabPlatform")} (${platformCount})`)}
+    {SHOW_PLATFORM_TICKETS_TAB && tab("platform", <><Camera size={15} /> {t("orders.platform.tab")}</>)}
   </div>;
 }
-
 type TicketLine = { menuItemId: string; quantity: number; source: string };
 
 function normalizeTicketText(value: string) {
@@ -820,8 +845,8 @@ function OrderDetailsPanel({
   }
 
   const itemCount = order.items.reduce((sum, item) => sum + item.quantity, 0);
-  const label = order.serviceType === "takeout"
-    ? `${t("orders.takeout")}${order.customerName ? ` · ${order.customerName}` : ""}`
+  const label = order.serviceType === "takeout" || order.serviceType === "platform"
+    ? `${order.serviceType === "platform" ? platformName(order.platform) || t("orders.platformService") : t("orders.takeout")}${order.customerName ? ` · ${order.customerName}` : ""}`
     : order.tableLabel ? tableName(t, order.tableLabel) : `${t("orders.table")} —`;
 
   return (
@@ -1038,6 +1063,7 @@ function OrderEditor({
       serviceType: type,
       tableLabel: type === "takeout" ? TAKEOUT_LABEL : "",
       seat: undefined,
+      platform: undefined,
     });
   }
 
@@ -1108,6 +1134,7 @@ function OrderEditor({
 
   function validate(): string | null {
     if (serviceType === "dine-in" && !draft.tableLabel) return t("orders.needTable");
+    if (serviceType === "platform" && !draft.platform) return t("orders.needPlatform");
     if (draft.items.length === 0) return t("orders.needItems");
     return null;
   }
@@ -1179,7 +1206,8 @@ function OrderEditor({
   function confirmSendToKitchen() {
     setShowKitchenConfirm(false);
     return run(async () => {
-      const saved = await persist();
+      // Platform orders never go through checkout: once the ticket is sent they stay in the Platform tab as "sent".
+      const saved = await persist(serviceType === "platform" ? { status: "sent" } : undefined);
       if (!saved) return;
       // The print agent only exists on the tablet; elsewhere just save.
       if (canUsePrintAgent()) {
@@ -1236,8 +1264,8 @@ function OrderEditor({
 
   // Items grouped by seat (numbered seats first, unassigned last) for the confirmation dialog.
   const seatGroups = useMemo(() => {
-    // Takeout has no seats: one flat group.
-    if (serviceType === "takeout") return [[undefined, draft.items]] as [number | undefined, OrderLineItem[]][];
+    // Takeout and platform orders have no seats: one flat group.
+    if (serviceType === "takeout" || serviceType === "platform") return [[undefined, draft.items]] as [number | undefined, OrderLineItem[]][];
     const groups = new Map<number | undefined, OrderLineItem[]>();
     for (const line of draft.items) {
       const list = groups.get(line.seat) ?? [];
@@ -1334,9 +1362,11 @@ function OrderEditor({
           <h1>
             {serviceType === "takeout"
               ? t("orders.takeout")
-              : draft.tableLabel
-                ? tableName(t, draft.tableLabel)
-                : t("orders.newOrder")}
+              : serviceType === "platform"
+                ? platformName(draft.platform) || t("orders.platformService")
+                : draft.tableLabel
+                  ? tableName(t, draft.tableLabel)
+                  : t("orders.newOrder")}
             {draft.splitLabel ? ` · ${draft.splitLabel}` : ""}
           </h1>
           {draft.status !== "open" && (
@@ -1417,16 +1447,17 @@ function OrderEditor({
                   <span className="flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">1</span>
                   {t("orders.wizardService")}
                 </Label>
-                <div className="grid grid-cols-2 gap-2" role="group" aria-label={t("orders.serviceType")}>
-                  {(["dine-in", "takeout"] as ServiceType[]).map((type) => (
+                <div className="grid grid-cols-3 gap-2" role="group" aria-label={t("orders.serviceType")}>
+                  {(["dine-in", "takeout", "platform"] as ServiceType[]).map((type) => (
                     <Button
                       key={type}
-                      variant={serviceType === type ? "default" : "outline"}
+                      variant="outline"
                       disabled={readOnly}
                       aria-pressed={serviceType === type}
                       onClick={() => serviceType !== type && setService(type)}
+                      className={choiceClass(serviceType === type)}
                     >
-                      {t(type === "dine-in" ? "orders.dineIn" : "orders.takeout")}
+                      {t(type === "dine-in" ? "orders.dineIn" : type === "takeout" ? "orders.takeout" : "orders.platformService")}
                     </Button>
                   ))}
                 </div>
@@ -1445,11 +1476,11 @@ function OrderEditor({
                       return (
                         <Button
                           key={spot.id}
-                          variant={selected ? "default" : "outline"}
+                          variant="outline"
                           disabled={readOnly || unavailable}
                           aria-pressed={selected}
                           onClick={() => update({ tableLabel: spot.id, seat: undefined })}
-                          className="h-auto min-h-14 flex-col gap-0.5 py-2"
+                          className={`h-auto min-h-14 flex-col gap-0.5 py-2 ${choiceClass(selected)}`}
                         >
                           <span>{tableName(t, spot.id)}</span>
                           <span className="text-xs font-normal opacity-75">{spot.seats} {t("orders.seats")}</span>
@@ -1459,6 +1490,37 @@ function OrderEditor({
                   </div>
                 </div>
               ) : (
+                <>
+                {serviceType === "platform" && (
+                  <div className="grid gap-2">
+                    <Label className="flex items-center gap-2">
+                      <span className="flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">2</span>
+                      {t("orders.wizardPlatform")}
+                    </Label>
+                    <div className="grid grid-cols-1 gap-2">
+                      {PLATFORMS.map((platform) => {
+                        const selected = draft.platform === platform.id;
+                        return (
+                          <Button
+                            key={platform.id}
+                            variant="outline"
+                            disabled={readOnly}
+                            aria-pressed={selected}
+                            aria-label={platform.name}
+                            onClick={() => update({ platform: platform.id, tableLabel: platform.name, seat: undefined })}
+                            className={`h-auto min-h-14 justify-start gap-3 py-2 ${choiceClass(selected)}`}
+                          >
+                            {/* Logos are dark on transparent, so they sit on a white chip in either theme. */}
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <span className="flex h-9 w-24 shrink-0 items-center justify-center rounded-md bg-white px-2"><img src={platform.logo} alt="" className="max-h-6 w-full object-contain" /></span>
+                            <span>{platform.name}</span>
+                            {selected && <Check size={18} className="ml-auto shrink-0" aria-hidden />}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
                 <div className="grid gap-1">
                   <Label className="flex items-center gap-2">
                     <span className="flex size-5 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">3</span>
@@ -1470,6 +1532,7 @@ function OrderEditor({
                     onChange={(e) => update({ customerName: e.target.value })}
                   />
                 </div>
+                </>
               )}
             </section>
           )}
@@ -1649,22 +1712,26 @@ function OrderEditor({
               <Button onClick={handleSendToKitchen} disabled={busy} className="col-span-2">
                 {busy ? <Loader2 className="animate-spin" size={14} /> : <Send size={14} />} {t("orders.sendToKitchen")}
               </Button>
-              {draft.status === "held" ? (
-                <Button variant="outline" onClick={handleResume} disabled={busy}>
-                  <Play size={14} /> {t("orders.resume")}
-                </Button>
-              ) : (
-                <Button variant="outline" onClick={handleHold} disabled={busy}>
-                  <Pause size={14} /> {t("orders.hold")}
-                </Button>
+              {serviceType !== "platform" && (
+                <>
+                  {draft.status === "held" ? (
+                    <Button variant="outline" onClick={handleResume} disabled={busy}>
+                      <Play size={14} /> {t("orders.resume")}
+                    </Button>
+                  ) : (
+                    <Button variant="outline" onClick={handleHold} disabled={busy}>
+                      <Pause size={14} /> {t("orders.hold")}
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    onClick={handleSplitRequest}
+                    disabled={busy || draft.items.reduce((s, l) => s + l.quantity, 0) < 2}
+                  >
+                    <Split size={14} /> {t("orders.split")}
+                  </Button>
+                </>
               )}
-              <Button
-                variant="outline"
-                onClick={handleSplitRequest}
-                disabled={busy || draft.items.reduce((s, l) => s + l.quantity, 0) < 2}
-              >
-                <Split size={14} /> {t("orders.split")}
-              </Button>
               <Button
                 variant="destructive"
                 className="col-span-2"
@@ -1710,12 +1777,12 @@ function OrderEditor({
               ? t("orders.takeout")
               : tableName(t, draft.tableLabel)}
             {" · "}
-            {serviceType === "takeout" ? t("orders.kitchenConfirmBodyTakeout") : t("orders.kitchenConfirmBody")}
+            {serviceType === "takeout" || serviceType === "platform" ? t("orders.kitchenConfirmBodyTakeout") : t("orders.kitchenConfirmBody")}
           </p>
           <div className="grid max-h-[55vh] gap-3 overflow-y-auto py-1">
             {seatGroups.map(([seat, lines]) => (
               <section key={seat ?? "none"} className="rounded-lg border border-input p-3">
-                {serviceType !== "takeout" && (
+                {serviceType === "dine-in" && (
                   <h3 className="mb-2 text-sm font-semibold">
                     {seat === undefined ? t("orders.noSeatGroup") : `${t("orders.seat")} ${seat}`}
                   </h3>

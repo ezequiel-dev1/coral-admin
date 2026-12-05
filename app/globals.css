@@ -751,3 +751,9 @@
 .topbar .top-actions [data-slot="button"]:hover,
 .topbar .sidebar-toggle:hover{background:#4d60a8 !important;color:#E48664 !important}
 .topbar .notification-count{background:#E48664;color:#fff}
+
+/* Sidebar: nested "Menu" group */
+.nav-group{display:grid;gap:3px}
+.nav-chevron{margin-left:auto;transition:transform .15s;color:#b8bdd4}
+.nav-chevron-open{transform:rotate(180deg)}
+.nav-item.nav-sub{padding:8px 12px 8px 30px;font-size:13px;gap:11px}

@@ -535,9 +535,13 @@ export type OrderLineItem = {
 /** A line removed from an order with a reason; kept for audit, never charged. */
 export type VoidedLine = OrderLineItem & { voidReason: string; voidedAt: string };
 
-export type OrderStatus = "open" | "paid" | "cancelled" | "held";
+/**
+ * "sent" is for platform (delivery marketplace) orders: the kitchen ticket was sent and the order never goes through
+ * checkout. Checkout, reports and the overview only look at open/held/paid orders, so "sent" stays out of them.
+ */
+export type OrderStatus = "open" | "paid" | "cancelled" | "held" | "sent";
 
-export type ServiceType = "dine-in" | "takeout";
+export type ServiceType = "dine-in" | "takeout" | "platform";
 
 /** Where an order originated. Marketplace orders are already paid by Uber. */
 export type OrderSource = "pos" | "uber-eats" | "platform-ticket";

@@ -19,8 +19,9 @@
     "overview": "Resumen",
     "orders": "Órdenes",
     "checkout": "Caja",
-    "platformTicketMock": "Mock de ticket en tableta",
-    "menuItems": "Menú",
+    "menu": "Menú",
+    "management": "Administración",
+    "menuItems": "Platillos",
     "menuIngredients": "Ingredientes",
     "providers": "Proveedores",
     "investments": "Inversiones",
@@ -123,16 +124,6 @@
     "loadError": "No se pudieron cargar los datos de ventas. Inténtalo de nuevo.",
     "payment": { "cash": "Efectivo", "card": "Tarjeta", "transfer": "Transferencia", "other": "Otro" }
   },
-  "platformMock": {
-    "title": "Mock de ticket en tableta",
-    "subtitle": "Genera una orden de plataforma en esta computadora para probar la captura con cámara.",
-    "fullscreen": "Pantalla completa",
-    "instructions": "Configura aquí la orden de plataforma y apunta la cámara de Tickets de plataformas del otro dispositivo a esta pantalla. Usa el JSON de referencia del mock para comparar la orden reconocida antes de enviarla a la cocina.",
-    "tabletFullscreen": "Tableta en pantalla completa",
-    "generate": "Generar desde el menú",
-    "noMenuItems": "No hay platillos disponibles para generar una orden.",
-    "generateFailed": "No se pudo generar la orden."
-  },
   "seating": {
     "entrance": "ENTRADA",
     "window": "VENTANA",
@@ -192,6 +183,7 @@
   },
   "kitchenTicket": {
     "title": "Cocina",
+    "platform": "Plataforma",
     "table": "Mesa",
     "server": "Mesero",
     "date": "Fecha",
@@ -440,7 +432,7 @@
     "confirmDelete": "¿Estás seguro de que deseas eliminar este pedido?"
   },
   "menuItems": {
-    "title": "Menu",
+    "title": "Platillos",
     "subtitle": "Administra los platillos que se sirven en el restaurante",
     "records": "Platillos",
     "image": "Imagen",
@@ -709,7 +701,7 @@
   },
   "orders": {
     "title": "Ordenes",
-    "subtitle": "Crea, edita y administra órdenes para comer aquí y para llevar.",
+    "subtitle": "Crea, edita y administra órdenes para comer aquí, para llevar y de plataforma.",
     "newOrder": "Nueva orden",
     "refresh": "Actualizar",
     "back": "Volver a órdenes",
@@ -774,12 +766,20 @@
       "open": "Abierta",
       "held": "En espera",
       "paid": "Pagada",
-      "cancelled": "Cancelada"
+      "cancelled": "Cancelada",
+      "sent": "Enviada a cocina"
     },
     "dineIn": "Comer aquí",
     "takeout": "Para llevar",
     "serviceType": "Tipo de servicio",
-    "wizardService": "Selecciona comer aquí o para llevar",
+    "wizardService": "Selecciona comer aquí, para llevar o plataforma",
+    "platformService": "Plataforma",
+    "wizardPlatform": "Elige una plataforma",
+    "needPlatform": "Elige una plataforma de entrega.",
+    "tabOrders": "Órdenes",
+    "tabPlatform": "Plataforma",
+    "platformEmpty": "Aún no hay órdenes de plataforma.",
+    "platformHint": "Las órdenes de plataforma solo imprimen un ticket de cocina. No pasan por caja.",
     "wizardLocation": "Elige mesa o barra",
     "wizardCustomer": "Agrega un nombre (opcional)",
     "table": "Mesa",

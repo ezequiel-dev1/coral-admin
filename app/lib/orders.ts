@@ -19,6 +19,14 @@ import { cacheOrder, isNetworkFailure, isOffline, queueOrder } from "./offlineOr
 export const TAX_RATE = 0;
 
 export const TAKEOUT_LABEL = "Takeout";
+/** Delivery platforms that send orders to the restaurant. `name` doubles as the order's table label. */
+export const PLATFORMS = [
+  { id: "uber-eats", name: "Uber Eats", logo: "/platforms/uber-eats.svg" },
+  { id: "didi", name: "DiDi Food", logo: "/platforms/didi.svg" },
+  { id: "rappi", name: "Rappi", logo: "/platforms/rappi.svg" },
+] as const;
+export type PlatformId = (typeof PLATFORMS)[number]["id"];
+export const platformName = (id?: string) => PLATFORMS.find((p) => p.id === id)?.name ?? "";
 
 export function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -122,7 +130,7 @@ export async function saveOrder(input: Order): Promise<Order> {
   if (isOffline()) { queueOrder(order); return order; }
   try {
     const docClient = await getClient();
-    await docClient.send(new PutCommand({ TableName: TABLES.orders, Item: clean(order), ConditionExpression: "attribute_not_exists(id) OR #s = :open OR #s = :held", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":open": "open" as OrderStatus, ":held": "held" as OrderStatus } }));
+    await docClient.send(new PutCommand({ TableName: TABLES.orders, Item: clean(order), ConditionExpression: "attribute_not_exists(id) OR #s = :open OR #s = :held OR #s = :sent", ExpressionAttributeNames: { "#s": "status" }, ExpressionAttributeValues: { ":open": "open" as OrderStatus, ":held": "held" as OrderStatus, ":sent": "sent" as OrderStatus } }));
     cacheOrder(order);
     return order;
   } catch (error) {
@@ -184,12 +192,13 @@ export async function cancelOrder(id: string, reason: string): Promise<void> {
     new UpdateCommand({
       TableName: TABLES.orders,
       Key: { id },
-      ConditionExpression: "#s = :open OR #s = :held",
+      ConditionExpression: "#s = :open OR #s = :held OR #s = :sent",
       UpdateExpression: "SET #s = :cancelled, cancelReason = :reason REMOVE heldAt",
       ExpressionAttributeNames: { "#s": "status" },
       ExpressionAttributeValues: {
         ":open": "open",
         ":held": "held",
+        ":sent": "sent",
         ":cancelled": "cancelled",
         ":reason": reason,
       },

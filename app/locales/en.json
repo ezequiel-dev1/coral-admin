@@ -19,8 +19,9 @@
     "overview": "Overview",
     "orders": "Orders",
     "checkout": "Checkout",
-    "platformTicketMock": "Tablet Ticket Mock",
-    "menuItems": "Menu Items",
+    "menu": "Menu",
+    "management": "Management",
+    "menuItems": "Dishes",
     "menuIngredients": "Ingredients",
     "providers": "Providers",
     "investments": "Investments",
@@ -123,16 +124,6 @@
     "loadError": "Sales data could not be loaded. Please try again.",
     "payment": { "cash": "Cash", "card": "Card", "transfer": "Transfer", "other": "Other" }
   },
-  "platformMock": {
-    "title": "Tablet ticket mock",
-    "subtitle": "Generate a platform order on this computer for camera-capture testing.",
-    "fullscreen": "Full screen",
-    "instructions": "Set up the platform order here, then point the other device’s Platform Tickets camera at this screen. Use the mock’s Ground truth JSON to compare the recognized order before you queue it to the kitchen.",
-    "tabletFullscreen": "Tablet full screen",
-    "generate": "Generate from menu",
-    "noMenuItems": "No available menu items to generate an order from.",
-    "generateFailed": "Could not generate an order."
-  },
   "seating": {
     "entrance": "ENTRANCE",
     "window": "WINDOW",
@@ -192,6 +183,7 @@
   },
   "kitchenTicket": {
     "title": "Kitchen",
+    "platform": "Platform",
     "table": "Table",
     "server": "Server",
     "date": "Date",
@@ -440,7 +432,7 @@
     "confirmDelete": "Are you sure you want to delete this order?"
   },
   "menuItems": {
-    "title": "Menu Items",
+    "title": "Dishes",
     "subtitle": "Manage the items served at the restaurant",
     "records": "Items",
     "image": "Image",
@@ -709,7 +701,7 @@
   },
   "orders": {
     "title": "Orders",
-    "subtitle": "Start, edit and manage dine-in and takeout orders.",
+    "subtitle": "Start, edit and manage dine-in, takeout and platform orders.",
     "newOrder": "New order",
     "refresh": "Refresh",
     "back": "Back to orders",
@@ -774,13 +766,21 @@
       "open": "Open",
       "held": "Held",
       "paid": "Paid",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "sent": "Sent to kitchen"
     },
     "dineIn": "Dine-in",
     "takeout": "Takeout",
     "serviceType": "Service type",
-    "wizardService": "Select dine-in or takeout",
+    "wizardService": "Select dine-in, takeout or platform",
     "wizardLocation": "Choose a table or bar",
+    "platformService": "Platform",
+    "wizardPlatform": "Choose a platform",
+    "needPlatform": "Pick a delivery platform.",
+    "tabOrders": "Orders",
+    "tabPlatform": "Platform",
+    "platformEmpty": "No platform orders yet.",
+    "platformHint": "Platform orders only print a kitchen ticket. They do not go through checkout.",
     "wizardCustomer": "Add a name (optional)",
     "table": "Table",
     "seats": "seats",
