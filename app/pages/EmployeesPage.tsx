@@ -14,12 +14,11 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { Plus, Pencil, Trash2, Paperclip, Banknote, Eye, ExternalLink, X } from "lucide-react";
+import { AlertTriangle, ScanFace, Plus, Pencil, Paperclip, Banknote, Eye, ExternalLink, X } from "lucide-react";
 import {
   fetchEmployees,
   createEmployee,
   updateEmployee,
-  deleteEmployee,
   Employee,
   EmployeeInput,
   EmployeeDocument,
@@ -28,6 +27,11 @@ import {
 } from "../lib/dynamodb";
 import { uploadEmployeeDocument, getObjectUrl } from "../lib/receipts";
 import { formatMXN, toDateStr } from "../lib/payroll";
+import { getMissingDocuments } from "../lib/employeeDocs";
+import { getEnrollmentStatus } from "../lib/attendanceEnrollment";
+import { APP_ENV } from "../lib/tables";
+import { useAuth } from "../auth/AuthProvider";
+import { EmployeeAttendanceDialog } from "./EmployeeAttendanceDialog";
 import { EmployeeDocumentsViewer } from "./EmployeeDocumentsViewer";
 import { EmployeePayrollDialog } from "./EmployeePayrollDialog";
 
@@ -40,6 +44,7 @@ const DOC_TYPES: EmployeeDocumentType[] = [
   "constanciaSituacionFiscal",
   "contactosEmergencia",
   "cuentaBanco",
+  "curp",
   "ine",
   "manifestacionActividadAdicional",
   "numeroSeguroSocial",
@@ -90,6 +95,11 @@ export function EmployeesPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<Employee | null>(null);
+  const [missingFor, setMissingFor] = useState<Employee | null>(null);
+  const [attendanceFor, setAttendanceFor] = useState<Employee | null>(null);
+  // Face enrollment is UAT-only for now, and only administrators can manage it.
+  const { user } = useAuth();
+  const canManageFaces = APP_ENV === "uat" && (user?.groups?.some((g) => g === "Administrator" || g === "Overlord") ?? false);
   const [mobileSearch, setMobileSearch] = useState("");
 
   useEffect(() => {
@@ -174,16 +184,7 @@ export function EmployeesPage() {
     } finally {
       setSaving(false);
     }
-  }
 
-  async function handleDelete(e: Employee) {
-    if (!confirm(t("employees.confirmDelete", { name: e.fullName }))) return;
-    try {
-      await deleteEmployee(e.id);
-      await load();
-    } catch (err) {
-      console.error("Failed to delete employee:", err);
-    }
   }
 
   async function openDocument(doc: EmployeeDocument) {
@@ -218,10 +219,23 @@ export function EmployeesPage() {
         size: 110,
         cell: ({ row }) => {
           const count = row.original.documents?.length ?? 0;
+          const missing = getMissingDocuments(row.original);
           return (
             <span className="inline-flex items-center gap-1">
               <Paperclip size={14} />
               {count}
+              {missing.length > 0 && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-0.5 text-amber-600 hover:text-amber-700 cursor-pointer"
+                  onClick={() => setMissingFor(row.original)}
+                  aria-label={t("employees.missingDocs")}
+                  title={t("employees.missingDocs")}
+                >
+                  <AlertTriangle size={14} />
+                  {missing.length}
+                </button>
+              )}
               <Button
                 variant="ghost"
                 size="icon-sm"
@@ -250,9 +264,21 @@ export function EmployeesPage() {
       {
         id: "actions",
         header: "",
-        size: 120,
+        size: 150,
         cell: ({ row }) => (
           <div className="flex gap-1">
+            {canManageFaces && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className={getEnrollmentStatus(row.original) === "active" ? "text-green-600" : undefined}
+                onClick={() => setAttendanceFor(row.original)}
+                aria-label={t("employees.attendance")}
+                title={`${t("employees.attendance")}: ${t(`employees.attStatus_${getEnrollmentStatus(row.original)}`)}`}
+              >
+                <ScanFace />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -266,15 +292,11 @@ export function EmployeesPage() {
             <Button variant="ghost" size="icon-sm" onClick={() => openEdit(row.original)} aria-label="Edit">
               <Pencil />
             </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => handleDelete(row.original)} aria-label="Delete">
-              <Trash2 />
-            </Button>
           </div>
         ),
       },
     ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [t]
+    [t, canManageFaces]
   );
 
   const set = <K extends keyof EmployeeInput>(k: K, v: EmployeeInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -325,6 +347,7 @@ export function EmployeesPage() {
           <div className="employees-mobile-cards">
             {mobileEmployees.map((employee) => {
               const documentCount = employee.documents?.length ?? 0;
+              const missingDocs = getMissingDocuments(employee);
               return (
                 <article key={employee.id} className="employee-mobile-card">
                   <div className="employee-mobile-card-head">
@@ -341,6 +364,18 @@ export function EmployeesPage() {
                     <div><dt>{t("employees.paymentMethod")}</dt><dd>{t(`employees.pay_${employee.paymentMethod}`)}</dd></div>
                     <div><dt>{t("employees.phone")}</dt><dd>{employee.phone || "—"}</dd></div>
                     <div><dt>{t("employees.documents")}</dt><dd>{documentCount}</dd></div>
+                    {missingDocs.length > 0 && (
+                      <div
+                        className="text-amber-600 cursor-pointer"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setMissingFor(employee)}
+                        onKeyDown={(e) => e.key === "Enter" && setMissingFor(employee)}
+                      >
+                        <dt>{t("employees.missingDocs")}</dt>
+                        <dd>{missingDocs.length}</dd>
+                      </div>
+                    )}
                   </dl>
                   <div className="employee-mobile-actions">
                     <Button disabled={!employee.active} onClick={() => setPayrollFor(employee)}>
@@ -351,13 +386,15 @@ export function EmployeesPage() {
                       <Eye data-icon="inline-start" />
                       {t("employees.viewDocuments")}
                     </Button>
+                    {canManageFaces && (
+                      <Button variant="outline" onClick={() => setAttendanceFor(employee)}>
+                        <ScanFace data-icon="inline-start" />
+                        {t("employees.attendance")}
+                      </Button>
+                    )}
                     <Button variant="outline" onClick={() => openEdit(employee)}>
                       <Pencil data-icon="inline-start" />
                       {t("employees.editItem")}
-                    </Button>
-                    <Button variant="outline" className="employee-mobile-delete" onClick={() => handleDelete(employee)}>
-                      <Trash2 data-icon="inline-start" />
-                      {t("employees.delete")}
                     </Button>
                   </div>
                 </article>
@@ -370,6 +407,24 @@ export function EmployeesPage() {
       <EmployeePayrollDialog employee={payrollFor} onClose={() => setPayrollFor(null)} />
 
       <EmployeeDocumentsViewer employee={viewing} onClose={() => setViewing(null)} />
+
+      {canManageFaces && <EmployeeAttendanceDialog employee={attendanceFor} onClose={() => setAttendanceFor(null)} onChanged={load} />}
+
+      <Dialog open={!!missingFor} onOpenChange={(o) => !o && setMissingFor(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {t("employees.missingDocs")}
+              {missingFor ? `: ${missingFor.fullName}` : ""}
+            </DialogTitle>
+          </DialogHeader>
+          <ul className="list-disc pl-5 space-y-1">
+            {(missingFor ? getMissingDocuments(missingFor) : []).map((m) => (
+              <li key={m}>{t(`employees.doc_${m}`)}</li>
+            ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden grid-cols-[minmax(0,1fr)]">

@@ -12,6 +12,9 @@ import { MenuIngredientsPage } from "./pages/MenuIngredientsPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
+import { AttendancePage } from "./pages/AttendancePage";
+import { FaceClockPage } from "./pages/FaceClockPage";
+import { APP_ENV } from "./lib/tables";
 import { SalesReportPage } from "./pages/SalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
@@ -38,6 +41,8 @@ import {
   Settings,
   BarChart3,
   MonitorUp,
+  Clock,
+  ScanFace,
 } from "lucide-react";
 
 const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
@@ -54,8 +59,9 @@ function getInitials(name: string): string {
 export function Dashboard() {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useTranslation();
+  const [faceClockOpen, setFaceClockOpen] = useState(false);
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Platform Ticket Mock", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance", "Assets", "Quotes"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -214,6 +220,7 @@ export function Dashboard() {
     { key: "Menu Ingredients", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
     { key: "Recipes", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
     { key: "Employees", administrator: true, label: t("nav.employees"), icon: Users, public: false },
+    ...(APP_ENV === "uat" ? [{ key: "Attendance", administrator: true, manager: true, label: t("nav.attendance"), icon: Clock, public: false }] : []),
     { key: "Assets", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", label: t("nav.quotes"), icon: FileText, public: false },
   ];
@@ -292,6 +299,11 @@ export function Dashboard() {
               <option value="en-US">🇺🇸 {t("lang.english")}</option>
               <option value="es-MX">🇲🇽 {t("lang.spanish")}</option>
             </select>
+            {APP_ENV === "uat" && (isAdministrator || isManager) && (
+              <Button variant="ghost" size="icon" onClick={() => setFaceClockOpen(true)} className="text-[#E48664]" aria-label={t("attendance.faceClock")} title={t("attendance.faceClock")}>
+                <ScanFace size={18} />
+              </Button>
+            )}
             <div className="notifications-wrap">
             <Button variant="ghost" size="icon" onClick={() => setNotificationsOpen((open) => !open)} className="text-[#E48664] relative" aria-label="Notifications">
               <Bell size={18} />
@@ -316,9 +328,11 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
+          {APP_ENV === "uat" && (isAdministrator || isManager) && activeTab === "Attendance" && <AttendancePage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
         </div>
+        {faceClockOpen && <FaceClockPage onClose={() => setFaceClockOpen(false)} />}
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>
           <DialogContent className="sm:max-w-sm">
             <DialogHeader><DialogTitle>{t("settings.title")}</DialogTitle></DialogHeader>

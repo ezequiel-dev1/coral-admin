@@ -657,7 +657,10 @@ export function OrdersPage() {
   );
 }
 
+// Platform tickets tab is hidden for now; set to true to bring it back.
+const SHOW_PLATFORM_TICKETS_TAB = false;
 function OrdersTabs({ active, onChange, t }: { active: "orders" | "platform"; onChange: (tab: "orders" | "platform") => void; t: T }) {
+  if (!SHOW_PLATFORM_TICKETS_TAB) return null;
   return <div className="mb-4 flex gap-2 border-b border-input" role="tablist" aria-label="Order views">
     <button role="tab" aria-selected={active === "orders"} onClick={() => onChange("orders")} className={`px-3 py-2 text-sm font-medium ${active === "orders" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}>{t("orders.title")}</button>
     <button role="tab" aria-selected={active === "platform"} onClick={() => onChange("platform")} className={`flex items-center gap-1 px-3 py-2 text-sm font-medium ${active === "platform" ? "border-b-2 border-primary text-primary" : "text-[var(--text-muted)]"}`}><Camera size={15} /> {t("orders.platform.tab")}</button>

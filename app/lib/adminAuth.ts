@@ -29,6 +29,12 @@ export function isAdminRequest(req: NextRequest): boolean {
   return groups.some((g) => g === "Administrator" || g === "Overlord");
 }
 
+/** Administrators, Overlord and Managers may view attendance. */
+export function isAttendanceViewer(req: NextRequest): boolean {
+  const groups = groupsOf(req);
+  if (groups === null) return !process.env.AWS_LAMBDA_FUNCTION_NAME;
+  return groups.some((g) => g === "Administrator" || g === "Overlord" || g === "Manager");
+}
 /** Destructive operations (such as order cancellation) require Overlord. */
 export function isOverlordRequest(req: NextRequest): boolean {
   const groups = groupsOf(req);
@@ -54,4 +60,14 @@ export function isKitchenPrinterRequest(req: NextRequest): boolean {
 export function locationOf(req: NextRequest): string {
   const location = claimsOf(req)?.["custom:locationId"];
   return typeof location === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(location) ? location : "default";
+}
+
+/** Who is calling, for audit trails. Falls back to a local-dev identity when there is no token. */
+export function actorOf(req: NextRequest): { id: string; name: string; email: string; roles: string[]; source: "web" } {
+  const claims = claimsOf(req) ?? {};
+  const email = typeof claims.email === "string" ? claims.email : "";
+  const name = typeof claims.name === "string" ? claims.name : email || "Local development";
+  const id = typeof claims.sub === "string" ? claims.sub : "local";
+  const roles = Array.isArray(claims["cognito:groups"]) ? (claims["cognito:groups"] as unknown[]).map(String) : [];
+  return { id, name, email, roles, source: "web" };
 }

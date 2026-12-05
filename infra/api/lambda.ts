@@ -36,6 +36,7 @@ type RouteModule = {
   GET?: (req: NextRequest, context: { params: Promise<any> }) => Promise<Response>;
   POST?: (req: NextRequest, context: { params: Promise<any> }) => Promise<Response>;
   PATCH?: (req: NextRequest, context: { params: Promise<any> }) => Promise<Response>;
+  DELETE?: (req: NextRequest, context: { params: Promise<any> }) => Promise<Response>;
 };
 
 // Dynamic imports are literal so esbuild bundles them, but they only execute
@@ -57,6 +58,11 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "GET /api/feedback": () => import("../../app/api/feedback/route"),
   "POST /api/feedback": () => import("../../app/api/feedback/route"),
   "GET /api/card-present": () => import("../../app/api/card-present/route"),
+  "POST /api/attendance/clock": () => import("../../app/api/attendance/clock/route"),
+  "POST /api/attendance/identify": () => import("../../app/api/attendance/identify/route"),
+  "GET /api/attendance/state": () => import("../../app/api/attendance/state/route"),
+  "GET /api/attendance/events": () => import("../../app/api/attendance/events/route"),
+  "POST /api/attendance/manual-event": () => import("../../app/api/attendance/manual-event/route"),
   "POST /api/platform-tickets/interpret": () => import("../../app/api/platform-tickets/interpret/route"),
   "GET /api/tablet/v1/menu": () => import("../../app/api/tablet/v1/menu/route"),
   "GET /api/tablet/v1/orders": () => import("../../app/api/tablet/v1/orders/route"),
@@ -69,7 +75,9 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "GET /api/pos/v1/kitchen-printer-status": () => import("../../app/api/pos/v1/kitchen-printer-status/route"),
 };
 
-const DYNAMIC_ROUTES: Array<{ method: string; pattern: RegExp; load: () => Promise<RouteModule> }> = [
+const DYNAMIC_ROUTES: Array<{ method: string; pattern: RegExp; load: () => Promise<RouteModule>; param?: string }> = [
+  { method: "POST", pattern: /^\/api\/attendance\/employees\/([^/]+)\/enroll$/, param: "id", load: () => import("../../app/api/attendance/employees/[id]/enroll/route") },
+  { method: "DELETE", pattern: /^\/api\/attendance\/employees\/([^/]+)\/biometric-enrollment$/, param: "id", load: () => import("../../app/api/attendance/employees/[id]/biometric-enrollment/route") },
   { method: "GET", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/route") },
   { method: "PATCH", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/route") },
   { method: "POST", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)\/cancel$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/cancel/route") },
@@ -182,10 +190,12 @@ export async function handler(event: ApiEvent): Promise<ApiResult> {
   const path = event.rawPath.replace(/\/+$/, "") || "/";
   let load = ROUTES[`${method} ${path}`];
   let orderId: string | undefined;
+  let paramName: string | undefined;
   if (!load) {
     const dynamic = DYNAMIC_ROUTES.find((candidate) => candidate.method === method && candidate.pattern.test(path));
     if (!dynamic) return json(404, { error: "Not found" });
     load = dynamic.load;
+    paramName = dynamic.param;
     orderId = decodeURIComponent(dynamic.pattern.exec(path)?.[1] ?? "");
   }
 
@@ -200,7 +210,7 @@ export async function handler(event: ApiEvent): Promise<ApiResult> {
 
   try {
     const mod = await load();
-    const fn = method === "GET" ? mod.GET : method === "PATCH" ? mod.PATCH : mod.POST;
+    const fn = method === "GET" ? mod.GET : method === "PATCH" ? mod.PATCH : method === "DELETE" ? mod.DELETE : mod.POST;
     if (!fn) return json(405, { error: "Method not allowed" });
 
     const headers = new Headers();
@@ -226,8 +236,8 @@ export async function handler(event: ApiEvent): Promise<ApiResult> {
       body,
     });
 
-    const res = orderId && (method === "GET" || method === "PATCH" || method === "POST")
-      ? await (fn as (request: NextRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response>)(req, { params: Promise.resolve((path.startsWith("/api/kitchen/") ? { jobId: orderId } : { orderId }) as Record<string, string>) })
+    const res = orderId && (method === "GET" || method === "PATCH" || method === "POST" || method === "DELETE")
+      ? await (fn as (request: NextRequest, context: { params: Promise<Record<string, string>> }) => Promise<Response>)(req, { params: Promise.resolve((paramName ? { [paramName]: orderId } : path.startsWith("/api/kitchen/") ? { jobId: orderId } : { orderId }) as Record<string, string>) })
       : await (fn as (request: NextRequest) => Promise<Response>)(req);
     return {
       statusCode: res.status,

@@ -35,4 +35,6 @@ export const TABLES = {
   kitchenPrintJobs: `${prefix}kitchen-print-jobs`,
   kitchenPrinterStatus: `${prefix}kitchen-printer-status`,
   auditEvents: `${prefix}audit-events`,
+  /** UAT only for now; the production table is created when attendance launches. */
+  attendanceEvents: `${prefix}attendance-events`,
 } as const;

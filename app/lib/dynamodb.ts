@@ -1439,6 +1439,7 @@ export type EmployeeDocumentType =
   | "constanciaRegistroPoblacion"
   | "constanciaSituacionFiscal"
   | "contactosEmergencia"
+  | "curp"
   | "cuentaBanco"
   | "ine"
   | "manifestacionActividadAdicional"
@@ -1487,9 +1488,24 @@ export type Employee = {
   active: boolean;
   notes: string;
   documents: EmployeeDocument[];
+  /** Face-enrollment metadata only. Written by the attendance API, never by the browser. */
+  attendanceEnrollment?: AttendanceEnrollment;
 };
 
-export type EmployeeInput = Omit<Employee, "id" | "createdAt">;
+export type AttendanceEnrollment = {
+  status: "not_enrolled" | "active" | "revoked" | "needs_renewal";
+  rekognitionUserId: string;
+  faceIds: string[];
+  consentedAt: string;
+  consentVersion: string;
+  consentedBy?: string;
+  enrolledAt?: string;
+  /** Enrollment is treated as needing renewal after this instant. */
+  renewAfter?: string;
+  deletionRequestedAt?: string;
+};
+
+export type EmployeeInput = Omit<Employee, "id" | "createdAt" | "attendanceEnrollment">;
 
 export async function fetchEmployees(): Promise<Employee[]> {
   const docClient = await getClient();
