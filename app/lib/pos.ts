@@ -1,10 +1,12 @@
 import type { MenuItem, Order, OrderLineItem, OrderModifier, ServiceType } from "./dynamodb";
+import { SELECTION_GROUP_ID } from "./dynamodb";
 import { randomUUID } from "node:crypto";
 
 export type PosSelection = { groupId: string; optionId: string };
-export type PosLineInput = { menuItemId: string; quantity: number; modifierSelections?: PosSelection[]; instructions?: string };
+export type PosLineInput = { menuItemId: string; quantity: number; modifierSelections?: PosSelection[]; /** Id of one of the item's selectionOptions; optional. */ selectionId?: string; instructions?: string };
 export type PosOrderInput = { clientRequestId: string; tableLabel: string; seat?: number; serviceType: ServiceType; notes?: string; customerName?: string; items: PosLineInput[] };
 
+const SELECTION_GROUP_NAME = "Selection";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function money(value: string): number | null {
@@ -44,6 +46,11 @@ export function buildPosOrder(input: PosOrderInput, menu: MenuItem[], server = "
         modifiers.push({ groupId: group.id, group: group.name, id: option.id, name: option.name, price: option.price });
       }
       selectedByGroup.delete(group.id);
+    }
+    if (line.selectionId !== undefined) {
+      const choice = (item.selectionOptions ?? []).find((o) => o.id === line.selectionId);
+      if (!choice || !choice.available) return null;
+      modifiers.push({ groupId: SELECTION_GROUP_ID, group: SELECTION_GROUP_NAME, id: choice.id, name: choice.name, price: 0 });
     }
     // A selection for a group that does not belong to this item is invalid.
     if (selectedByGroup.size) return null;

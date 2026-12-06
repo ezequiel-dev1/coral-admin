@@ -47,6 +47,7 @@ import {
   type MenuIngredient,
   type MenuItem,
   type ModifierGroup,
+  SELECTION_GROUP_ID,
   type Order,
   type OrderLineItem,
   type OrderModifier,
@@ -1437,7 +1438,8 @@ function OrderEditor({
                   {filteredItems.map((item) => (
                     <button
                       key={item.id}
-                      onClick={() => addMenuItem(item)}
+                      // Dishes with custom selections (for example soda flavors) ask which one first.
+                      onClick={() => ((item.selectionOptions ?? []).length > 0 ? setItemDialog({ item }) : addMenuItem(item))}
                       className="flex flex-col items-start gap-1 rounded-xl border border-input bg-[var(--surface)] p-3 text-left transition-all hover:border-primary hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50"
                     >
                       <MenuItemThumb imageKey={item.imageKey} />
@@ -1955,6 +1957,11 @@ function ItemDialog({
     }
     return init;
   });
+  const selectionOptions = item.selectionOptions ?? [];
+  // Chosen custom selection id. A new line starts with none so the choice is deliberate.
+  const [selectionId, setSelectionId] = useState<string | undefined>(() =>
+    (line?.modifiers ?? []).find((m) => m.groupId === SELECTION_GROUP_ID)?.id
+  );
   const [quantity, setQuantity] = useState(line?.quantity ?? 1);
   const [instructions, setInstructions] = useState(line?.instructions ?? "");
   const [seat, setSeat] = useState<number | undefined>(line ? line.seat : defaultSeat);
@@ -1974,13 +1981,17 @@ function ItemDialog({
     });
   }
 
-  const modifiers: OrderModifier[] = groups.flatMap((g) =>
+  const groupModifiers: OrderModifier[] = groups.flatMap((g) =>
     g.options
       .filter((o) => (picked[g.id] ?? []).includes(o.id))
       .map((o) => ({ groupId: g.id, group: g.name, id: o.id, name: o.name, price: o.price }))
   );
+  const chosen = selectionOptions.find((o) => o.id === selectionId);
+  const modifiers: OrderModifier[] = chosen
+    ? [...groupModifiers, { groupId: SELECTION_GROUP_ID, group: t("menuItems.selection"), id: chosen.id, name: chosen.name, price: 0 }]
+    : groupModifiers;
   const unitPrice = round2(base + modifiersTotal(modifiers));
-  const missingRequired = groups.some((g) => g.required && (picked[g.id] ?? []).length === 0);
+  const missingRequired = groups.some((g) => g.required && (picked[g.id] ?? []).length === 0) || (selectionOptions.length > 0 && !chosen);
 
   function confirm() {
     onConfirm({
@@ -2008,6 +2019,42 @@ function ItemDialog({
               <p className="text-sm font-medium">{t("orders.contains")}</p>
               <p className="text-sm text-[var(--text-muted)]">{contains.join(", ")}</p>
             </div>
+          )}
+          {selectionOptions.length > 0 && (
+            <fieldset className="grid gap-1">
+              <legend className="text-sm font-medium">
+                {t("menuItems.selection")}{" "}
+                <span className="text-xs font-normal text-[var(--text-muted)]">{t("orders.required")}</span>
+              </legend>
+              <div className="flex flex-wrap gap-2">
+                {selectionOptions.map((o) => {
+                  const on = selectionId === o.id;
+                  // An unavailable choice stays visible but cannot be picked (unless this line already has it).
+                  const disabled = !o.available && !on;
+                  return (
+                    <button
+                      key={o.id}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={disabled}
+                      onClick={() => setSelectionId(o.id)}
+                      className={
+                        "border px-3 py-1 text-sm transition-colors " + (o.imageKey ? "rounded-xl " : "rounded-full ") +
+                        (on
+                          ? "border-transparent bg-primary text-primary-foreground"
+                          : disabled
+                            ? "cursor-not-allowed border-input line-through opacity-40"
+                            : "border-input hover:bg-[var(--surface-muted)]")
+                      }
+                    >
+                      {o.imageKey && <MenuItemThumb imageKey={o.imageKey} className="mb-1 !aspect-[3/4] !w-24" />}
+                      {o.name}
+                      {!o.available ? ` (${t("menuItems.unavailable")})` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
           )}
           {groups.map((g) => (
             <fieldset key={g.id} className="grid gap-1">

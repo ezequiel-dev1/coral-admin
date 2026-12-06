@@ -527,7 +527,19 @@
     "optionNamePlaceholder": "p. ej. Grande",
     "optionPrice": "Precio extra",
     "removeOption": "Quitar opción",
-    "addOption": "Agregar opción"
+    "addOption": "Agregar opción",
+    "selection": "Selección",
+    "selectionHint": "Opciones de este platillo, como sabores de refresco. El cliente elige una al ordenar. Desmarca Disponible para indicar que una opción está agotada.",
+    "noSelections": "Este platillo no tiene opciones de selección.",
+    "selectionName": "Nombre de la opción",
+    "selectionNamePlaceholder": "p. ej. Coca-Cola",
+    "selectionAvailable": "Disponible",
+    "removeSelection": "Quitar opción",
+    "addSelection": "Agregar opción",
+    "unavailable": "No disponible",
+    "selectionPhoto": "Foto de la opción",
+    "removeSelectionPhoto": "Quitar foto",
+    "selectionPhotoFailed": "No se pudo subir la foto. Inténtalo de nuevo."
   },
   "menuIngredients": {
     "title": "Ingredientes del Menu",

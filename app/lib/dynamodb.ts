@@ -177,6 +177,8 @@ export type MenuItem = {
   ingredientIds?: string[];
   /** Option groups offered when ordering this item (configured on Menu Items). */
   modifierGroups?: ModifierGroup[];
+  /** Mutually exclusive choices for this dish (for example soda flavors). Each can be marked unavailable. */
+  selectionOptions?: SelectionOption[];
   /** Menu items the kitchen must prepare as part of this item (for example, tacos inside a combo). */
   kitchenComponents?: Array<{ menuItemId: string; quantity: number }>;
   /** Price on delivery platforms (Uber Eats): `price` + 30%. Derived on save; see lib/pricing.ts. */
@@ -187,6 +189,10 @@ export type MenuItem = {
   uberSyncHash?: string;
 };
 
+/** One choice in a dish's custom selection list. Has no price or inventory; `available` is set by hand. */
+/** Order modifiers created from a dish's selectionOptions use this group id (price 0). */
+export const SELECTION_GROUP_ID = "selection";
+export type SelectionOption = { id: string; name: string; available: boolean; /** S3 key of an optional photo of this choice. */ imageKey?: string };
 /** A set of choosable options on a menu item (size, toppings, sides...). */
 export type ModifierGroup = {
   id: string;
@@ -234,7 +240,7 @@ export async function updateMenuItem(id: string, item: MenuItemInput): Promise<v
     new UpdateCommand({
       TableName: TABLES.menuItems,
       Key: { id },
-      UpdateExpression: "SET #n = :name, englishName = :englishName, description = :description, englishDescription = :englishDescription, category = :category, price = :price, available = :available, imageKey = :imageKey, notes = :notes, #o = :order, ingredientIds = :ingredientIds, modifierGroups = :modifierGroups, platformPrice = :platformPrice",
+      UpdateExpression: "SET #n = :name, englishName = :englishName, description = :description, englishDescription = :englishDescription, category = :category, price = :price, available = :available, imageKey = :imageKey, notes = :notes, #o = :order, ingredientIds = :ingredientIds, modifierGroups = :modifierGroups, selectionOptions = :selectionOptions, platformPrice = :platformPrice",
       ExpressionAttributeNames: { "#n": "name", "#o": "order" },
       ExpressionAttributeValues: {
         ":name": item.name,
@@ -249,6 +255,7 @@ export async function updateMenuItem(id: string, item: MenuItemInput): Promise<v
         ":order": item.order,
         ":ingredientIds": item.ingredientIds ?? [],
         ":modifierGroups": item.modifierGroups ?? [],
+        ":selectionOptions": item.selectionOptions ?? [],
         // Always derived from the store price so the two can never drift apart.
         ":platformPrice": formatPlatformPrice(item.price),
       },
@@ -427,11 +434,13 @@ export function getUnavailableIngredients(
     .filter((i): i is MenuIngredient => !!i && !i.available);
 }
 
-/** An item is orderable when it is marked available and all its ingredients are in stock. */
+/** An item is orderable when it is marked available, all its ingredients are in stock, and (if it has custom selections) at least one is available. */
 export function isMenuItemAvailable(
-  item: Pick<MenuItem, "available" | "ingredientIds">,
+  item: Pick<MenuItem, "available" | "ingredientIds" | "selectionOptions">,
   ingredients: MenuIngredient[]
 ): boolean {
+  const options = item.selectionOptions ?? [];
+  if (options.length > 0 && !options.some((o) => o.available)) return false;
   return item.available && getUnavailableIngredients(item, ingredients).length === 0;
 }
 

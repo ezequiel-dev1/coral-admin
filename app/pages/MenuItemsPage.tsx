@@ -39,6 +39,7 @@ import {
 import { getObjectUrl, uploadMenuItemImage } from "../lib/receipts";
 import { IngredientPicker, useIsTouchDevice } from "./IngredientPicker";
 import { ModifierGroupsEditor, cleanModifierGroups } from "./ModifierGroupsEditor";
+import { SelectionOptionsEditor, cleanSelectionOptions } from "./SelectionOptionsEditor";
 
 const emptyForm: MenuItemInput = {
   name: "",
@@ -53,6 +54,7 @@ const emptyForm: MenuItemInput = {
   order: 0,
   ingredientIds: [],
   modifierGroups: [],
+  selectionOptions: [],
 };
 
 type UberStatus = "none" | "current" | "stale";
@@ -252,6 +254,7 @@ export function MenuItemsPage() {
       order: item.order ?? 0,
       ingredientIds: item.ingredientIds ?? [],
       modifierGroups: item.modifierGroups ?? [],
+      selectionOptions: item.selectionOptions ?? [],
     });
     setImageFile(null);
     setPreviewUrl("");
@@ -283,6 +286,7 @@ export function MenuItemsPage() {
         ...form,
         imageKey,
         modifierGroups: cleanModifierGroups(form.modifierGroups ?? []),
+        selectionOptions: cleanSelectionOptions(form.selectionOptions ?? []),
       };
       if (editingItem) {
         await updateMenuItem(editingItem.id, payload);
@@ -1090,6 +1094,15 @@ export function MenuItemsPage() {
               <ModifierGroupsEditor
                 groups={form.modifierGroups ?? []}
                 onChange={(modifierGroups) => setForm({ ...form, modifierGroups })}
+                t={t}
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label>{t("menuItems.selection")}</Label>
+              <p className="text-xs text-[var(--text-muted)]">{t("menuItems.selectionHint")}</p>
+              <SelectionOptionsEditor
+                options={form.selectionOptions ?? []}
+                onChange={(selectionOptions) => setForm({ ...form, selectionOptions })}
                 t={t}
               />
             </div>

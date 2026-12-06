@@ -527,7 +527,19 @@
     "optionNamePlaceholder": "e.g. Large",
     "optionPrice": "Extra price",
     "removeOption": "Remove option",
-    "addOption": "Add option"
+    "addOption": "Add option",
+    "selection": "Selection",
+    "selectionHint": "Choices for this dish, such as soda flavors. Customers pick one when ordering. Uncheck Available to mark a choice as out of stock.",
+    "noSelections": "No selection choices for this dish.",
+    "selectionName": "Choice name",
+    "selectionNamePlaceholder": "e.g. Coke",
+    "selectionAvailable": "Available",
+    "removeSelection": "Remove choice",
+    "addSelection": "Add choice",
+    "unavailable": "Unavailable",
+    "selectionPhoto": "Choice photo",
+    "removeSelectionPhoto": "Remove photo",
+    "selectionPhotoFailed": "Could not upload the photo. Try again."
   },
   "menuIngredients": {
     "title": "Menu Ingredients",

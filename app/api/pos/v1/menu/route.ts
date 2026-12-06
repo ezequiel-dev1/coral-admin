@@ -16,8 +16,12 @@ export async function GET(request: NextRequest) {
   const sellableItems = items
     .filter((item) => isMenuItemAvailable(item, ingredients))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-  const menu = await Promise.all(sellableItems.map(async ({ id, name, description, category, price, order, modifierGroups, imageKey }) => ({
+  const menu = await Promise.all(sellableItems.map(async ({ id, name, description, category, price, order, modifierGroups, selectionOptions, imageKey }) => ({
     id, name, description, category, price, order, modifierGroups: modifierGroups ?? [],
+    selectionOptions: await Promise.all((selectionOptions ?? []).map(async ({ imageKey: optionImageKey, ...option }) => ({
+      ...option,
+      imageUrl: optionImageKey ? await getSignedUrl(signer, new GetObjectCommand({ Bucket: RECEIPTS_BUCKET, Key: optionImageKey }), { expiresIn: IMAGE_URL_EXPIRES_IN }) : null,
+    }))),
     // The S3 key remains private; native clients receive an expiring download URL.
     imageUrl: imageKey ? await getSignedUrl(signer, new GetObjectCommand({ Bucket: RECEIPTS_BUCKET, Key: imageKey }), { expiresIn: IMAGE_URL_EXPIRES_IN }) : null,
   })));
