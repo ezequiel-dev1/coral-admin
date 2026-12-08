@@ -929,6 +929,7 @@
     "clabe": "CLABE (cuenta bancaria)",
     "hireDate": "Fecha de ingreso",
     "phone": "Teléfono",
+    "email": "Correo electrónico",
     "address": "Domicilio",
     "documents": "Documentos",
     "docType": "Tipo de documento",

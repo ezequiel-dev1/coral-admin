@@ -1485,6 +1485,7 @@ export type Employee = {
   fullName: string;
   position: string;
   phone: string;
+  email: string;
   address: string;
   emergencyContacts: EmergencyContact[];
   /** Mexican tax / social-security identifiers. */
@@ -1527,7 +1528,7 @@ export async function fetchEmployees(): Promise<Employee[]> {
     // Records saved before multiple contacts existed hold a single free-text string.
     const { emergencyContact: legacy, ...rest } = e;
     const contacts = e.emergencyContacts ?? (legacy?.trim() ? [{ name: legacy.trim(), relationship: "", phone: "" }] : []);
-    return { ...rest, emergencyContacts: contacts, documents: e.documents ?? [] } as Employee;
+    return { ...rest, email: e.email ?? "", emergencyContacts: contacts, documents: e.documents ?? [] } as Employee;
   });
   return items.sort((a, b) => a.fullName.localeCompare(b.fullName));
 }

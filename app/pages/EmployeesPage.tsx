@@ -59,6 +59,7 @@ function emptyForm(): EmployeeInput {
     fullName: "",
     position: "",
     phone: "",
+    email: "",
     address: "",
     emergencyContacts: [],
     curp: "",
@@ -147,6 +148,7 @@ export function EmployeesPage() {
         ...form,
         fullName: form.fullName.trim(),
         position: form.position.trim(),
+        email: form.email.trim(),
         curp: form.curp.trim().toUpperCase(),
         rfc: form.rfc.trim().toUpperCase(),
         // Drop blank rows left behind by "Add contact".
@@ -495,9 +497,13 @@ export function EmployeesPage() {
                 <Input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
               </div>
               <div className="col-span-2 grid gap-2">
-                <Label>{t("employees.address")}</Label>
-                <Input value={form.address} onChange={(e) => set("address", e.target.value)} />
+                <Label>{t("employees.email")}</Label>
+                <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
               </div>
+            </div>
+            <div className="grid gap-2">
+              <Label>{t("employees.address")}</Label>
+              <Input value={form.address} onChange={(e) => set("address", e.target.value)} />
             </div>
 
             <div className="grid gap-2">

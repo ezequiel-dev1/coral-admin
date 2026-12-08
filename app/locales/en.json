@@ -929,6 +929,7 @@
     "clabe": "CLABE (bank account)",
     "hireDate": "Hire date",
     "phone": "Phone",
+    "email": "Email",
     "address": "Address",
     "documents": "Documents",
     "docType": "Document type",
