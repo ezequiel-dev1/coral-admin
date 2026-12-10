@@ -983,6 +983,8 @@
     "doc_contactosEmergencia": "Contactos de Emergencia",
     "doc_curp": "CURP",
     "missingDocs": "Documentos requeridos faltantes",
+    "missingDocsButton": "Documentos faltantes",
+    "noMissingDocs": "Todos los empleados tienen sus documentos requeridos.",
     "attendance": "Registro facial",
     "attendanceTitle": "Asistencia y registro facial",
     "attendanceIntro": "Registra el rostro del empleado para la asistencia. Las fotos solo se usan para crear una plantilla facial y no se guardan.",

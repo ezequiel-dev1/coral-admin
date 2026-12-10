@@ -96,6 +96,7 @@ export function EmployeesPage() {
   const [error, setError] = useState("");
   const [viewing, setViewing] = useState<Employee | null>(null);
   const [missingFor, setMissingFor] = useState<Employee | null>(null);
+  const [showAllMissing, setShowAllMissing] = useState(false);
   const [attendanceFor, setAttendanceFor] = useState<Employee | null>(null);
   // Face enrollment is UAT-only for now, and only administrators can manage it.
   const { user } = useAuth();
@@ -325,6 +326,10 @@ export function EmployeesPage() {
           <p className="page-subtitle">{t("employees.subtitle")}</p>
         </div>
         <div className="flex items-center gap-2" style={{ flexDirection: "row" }}>
+          <Button variant="outline" onClick={() => setShowAllMissing(true)}>
+            <AlertTriangle data-icon="inline-start" />
+            {t("employees.missingDocsButton")}
+          </Button>
           <Button onClick={openCreate}>
             <Plus data-icon="inline-start" />
             {t("employees.addItem")}
@@ -438,6 +443,36 @@ export function EmployeesPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={showAllMissing} onOpenChange={setShowAllMissing}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>{t("employees.missingDocsButton")}</DialogTitle>
+          </DialogHeader>
+          {(() => {
+            const rows = employees
+              .map((e) => ({ e, missing: getMissingDocuments(e) }))
+              .filter((r) => r.missing.length > 0);
+            if (rows.length === 0) return <p className="text-sm text-muted-foreground">{t("employees.noMissingDocs")}</p>;
+            return (
+              <ul className="space-y-4">
+                {rows.map(({ e, missing }) => (
+                  <li key={e.id}>
+                    <div className="flex items-center gap-2 font-medium">
+                      {e.fullName}
+                      {!e.active && <Badge variant="outline">{t("employees.inactive")}</Badge>}
+                    </div>
+                    <ul className="list-disc pl-5 text-sm">
+                      {missing.map((m) => (
+                        <li key={m}>{t(`employees.doc_${m}`)}</li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden grid-cols-[minmax(0,1fr)]">
           <DialogHeader>

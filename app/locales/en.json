@@ -983,6 +983,8 @@
     "doc_contactosEmergencia": "Contactos de Emergencia",
     "doc_curp": "CURP",
     "missingDocs": "Missing required documents",
+    "missingDocsButton": "Missing Documents",
+    "noMissingDocs": "All employees have their required documents.",
     "attendance": "Face enrollment",
     "attendanceTitle": "Attendance & face enrollment",
     "attendanceIntro": "Enroll the employee's face for attendance. Photos are used only to create a face template and are not stored.",
