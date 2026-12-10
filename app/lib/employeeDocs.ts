@@ -9,15 +9,15 @@ const ALWAYS_REQUIRED: EmployeeDocumentType[] = [
   "numeroSeguroSocial",
   "actaNacimiento",
   "comprobanteDomicilio",
-  "cuentaBanco",
 ];
 
 const isManager = (position: string) => /gerente|manager/i.test(position ?? "");
 
 /** Required document types the employee has not uploaded yet. */
-export function getMissingDocuments(e: Employee): EmployeeDocumentType[] {
+export function getMissingDocuments(e: Employee): (EmployeeDocumentType | "bankAccount")[] {
   const have = new Set((e.documents ?? []).map((d) => d.type));
-  const missing = ALWAYS_REQUIRED.filter((t) => !have.has(t));
+  const missing: (EmployeeDocumentType | "bankAccount")[] = ALWAYS_REQUIRED.filter((t) => !have.has(t));
+  if (!e.bankAccount?.bank || !e.bankAccount.number) missing.push("bankAccount");
   const hasContact =
     have.has("contactosEmergencia") ||
     (e.emergencyContacts ?? []).some((c) => c.name?.trim() && c.phone?.trim());

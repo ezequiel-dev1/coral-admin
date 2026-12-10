@@ -1443,17 +1443,16 @@ export async function deleteReservation(id: string): Promise<void> {
 }
 
 // --- Employees & weekly payroll receipts ---
+import type { BankAccount } from "./bankAccount";
 
 export type EmployeeDocumentType =
   | "actaNacimiento"
   | "cedulaProfesional"
   | "certificadoEstudios"
   | "comprobanteDomicilio"
-  | "constanciaRegistroPoblacion"
   | "constanciaSituacionFiscal"
   | "contactosEmergencia"
   | "curp"
-  | "cuentaBanco"
   | "ine"
   | "manifestacionActividadAdicional"
   | "numeroSeguroSocial"
@@ -1497,8 +1496,8 @@ export type Employee = {
   /** Fixed weekly salary in MXN. */
   weeklySalary: number;
   paymentMethod: EmployeePayMethod;
-  /** Bank account (CLABE) for transfer payments. */
-  clabe: string;
+  /** Bank account for transfer payments. */
+  bankAccount?: BankAccount;
   active: boolean;
   notes: string;
   documents: EmployeeDocument[];

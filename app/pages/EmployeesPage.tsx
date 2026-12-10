@@ -27,6 +27,7 @@ import {
 } from "../lib/dynamodb";
 import { uploadEmployeeDocument, getObjectUrl } from "../lib/receipts";
 import { formatMXN, toDateStr } from "../lib/payroll";
+import { MEXICO_BANKS, emptyBankAccount, bankFromClabe, bankAccountError } from "../lib/bankAccount";
 import { getMissingDocuments } from "../lib/employeeDocs";
 import { getEnrollmentStatus } from "../lib/attendanceEnrollment";
 import { APP_ENV } from "../lib/tables";
@@ -40,10 +41,8 @@ const DOC_TYPES: EmployeeDocumentType[] = [
   "cedulaProfesional",
   "certificadoEstudios",
   "comprobanteDomicilio",
-  "constanciaRegistroPoblacion",
   "constanciaSituacionFiscal",
   "contactosEmergencia",
-  "cuentaBanco",
   "curp",
   "ine",
   "manifestacionActividadAdicional",
@@ -68,7 +67,7 @@ function emptyForm(): EmployeeInput {
     hireDate: toDateStr(new Date()),
     weeklySalary: 0,
     paymentMethod: "cash",
-    clabe: "",
+    bankAccount: emptyBankAccount(),
     active: true,
     notes: "",
     documents: [],
@@ -137,7 +136,18 @@ export function EmployeesPage() {
     setShowModal(true);
   }
 
-  const canSave = form.fullName.trim() !== "" && form.weeklySalary >= 0;
+  const bank = form.bankAccount ?? emptyBankAccount();
+  const bankError = bankAccountError(bank);
+  const canSave = form.fullName.trim() !== "" && form.weeklySalary >= 0 && !bankError;
+  function setBank(patch: Partial<typeof bank>) {
+    const next = { ...bank, ...patch };
+    if ("number" in patch) {
+      next.number = next.number.replace(/\D/g, "");
+      // The bank is chosen from the first three digits of the CLABE.
+      next.bank = bankFromClabe(next.number) || next.bank;
+    }
+    set("bankAccount", next);
+  }
 
   async function handleSave() {
     if (!canSave) return;
@@ -471,12 +481,26 @@ export function EmployeesPage() {
                 <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
               </div>
             </div>
-            {form.paymentMethod === "transfer" && (
-              <div className="grid gap-2">
-                <Label>{t("employees.clabe")}</Label>
-                <Input inputMode="numeric" maxLength={18} value={form.clabe} onChange={(e) => set("clabe", e.target.value)} />
+            <div className="grid gap-2">
+              <Label>{t("employees.bankAccount")} (CLABE)</Label>
+              <div className="grid grid-cols-2 gap-4">
+                <select className={selectClass} aria-label={t("employees.bank")} value={bank.bank} onChange={(e) => setBank({ bank: e.target.value })}>
+                  <option value="">{t("employees.bankSelect")}</option>
+                  {MEXICO_BANKS.map((b) => (
+                    <option key={b.prefix} value={b.prefix}>{b.name}</option>
+                  ))}
+                </select>
+                <Input
+                  inputMode="numeric"
+                  aria-label={t("employees.bankNumber")}
+                  maxLength={18}
+                  placeholder={t("employees.clabePlaceholder")}
+                  value={bank.number}
+                  onChange={(e) => setBank({ number: e.target.value })}
+                />
               </div>
-            )}
+              {bankError && <p className="text-sm text-destructive">{t(`employees.${bankError}`)}</p>}
+            </div>
             <div className="grid grid-cols-3 gap-4">
               <div className="grid gap-2">
                 <Label>CURP</Label>
