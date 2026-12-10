@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { AlertTriangle, ScanFace, Plus, Pencil, Paperclip, Banknote, Eye, ExternalLink, X } from "lucide-react";
+import { AlertTriangle, Plus, Pencil, Paperclip, Banknote, Eye, ExternalLink, X } from "lucide-react";
 import {
   fetchEmployees,
   createEmployee,
@@ -29,10 +29,6 @@ import { uploadEmployeeDocument, getObjectUrl } from "../lib/receipts";
 import { formatMXN, toDateStr } from "../lib/payroll";
 import { MEXICO_BANKS, emptyBankAccount, bankFromClabe, bankAccountError } from "../lib/bankAccount";
 import { getMissingDocuments } from "../lib/employeeDocs";
-import { getEnrollmentStatus } from "../lib/attendanceEnrollment";
-import { APP_ENV } from "../lib/tables";
-import { useAuth } from "../auth/AuthProvider";
-import { EmployeeAttendanceDialog } from "./EmployeeAttendanceDialog";
 import { EmployeeDocumentsViewer } from "./EmployeeDocumentsViewer";
 import { EmployeePayrollDialog } from "./EmployeePayrollDialog";
 
@@ -97,10 +93,6 @@ export function EmployeesPage() {
   const [viewing, setViewing] = useState<Employee | null>(null);
   const [missingFor, setMissingFor] = useState<Employee | null>(null);
   const [showAllMissing, setShowAllMissing] = useState(false);
-  const [attendanceFor, setAttendanceFor] = useState<Employee | null>(null);
-  // Face enrollment is UAT-only for now, and only administrators can manage it.
-  const { user } = useAuth();
-  const canManageFaces = APP_ENV === "uat" && (user?.groups?.some((g) => g === "Administrator" || g === "Overlord") ?? false);
   const [mobileSearch, setMobileSearch] = useState("");
 
   useEffect(() => {
@@ -280,18 +272,6 @@ export function EmployeesPage() {
         size: 150,
         cell: ({ row }) => (
           <div className="flex gap-1">
-            {canManageFaces && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className={getEnrollmentStatus(row.original) === "active" ? "text-green-600" : undefined}
-                onClick={() => setAttendanceFor(row.original)}
-                aria-label={t("employees.attendance")}
-                title={`${t("employees.attendance")}: ${t(`employees.attStatus_${getEnrollmentStatus(row.original)}`)}`}
-              >
-                <ScanFace />
-              </Button>
-            )}
             <Button
               variant="ghost"
               size="icon-sm"
@@ -309,7 +289,7 @@ export function EmployeesPage() {
         ),
       },
     ],
-    [t, canManageFaces]
+    [t]
   );
 
   const set = <K extends keyof EmployeeInput>(k: K, v: EmployeeInput[K]) => setForm((f) => ({ ...f, [k]: v }));
@@ -403,12 +383,6 @@ export function EmployeesPage() {
                       <Eye data-icon="inline-start" />
                       {t("employees.viewDocuments")}
                     </Button>
-                    {canManageFaces && (
-                      <Button variant="outline" onClick={() => setAttendanceFor(employee)}>
-                        <ScanFace data-icon="inline-start" />
-                        {t("employees.attendance")}
-                      </Button>
-                    )}
                     <Button variant="outline" onClick={() => openEdit(employee)}>
                       <Pencil data-icon="inline-start" />
                       {t("employees.editItem")}
@@ -425,7 +399,6 @@ export function EmployeesPage() {
 
       <EmployeeDocumentsViewer employee={viewing} onClose={() => setViewing(null)} />
 
-      {canManageFaces && <EmployeeAttendanceDialog employee={attendanceFor} onClose={() => setAttendanceFor(null)} onChanged={load} />}
 
       <Dialog open={!!missingFor} onOpenChange={(o) => !o && setMissingFor(null)}>
         <DialogContent className="sm:max-w-md">

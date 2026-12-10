@@ -39,14 +39,6 @@ locals {
     # Publishes the UAT menu to the Uber sandbox store (admin group checked in the handler).
     "POST /api/uber-eats/menu"  = true
     "GET /api/uber-eats/stores" = true
-    # Face enrollment for attendance. The handler requires an Administrator/Overlord group.
-    "POST /api/attendance/clock"                                 = true
-    "GET /api/attendance/state"                                  = true
-    "POST /api/attendance/identify"                              = true
-    "GET /api/attendance/events"                                 = true
-    "POST /api/attendance/manual-event"                          = true
-    "POST /api/attendance/employees/{id}/enroll"                 = true
-    "DELETE /api/attendance/employees/{id}/biometric-enrollment" = true
   })
 }
 
@@ -142,43 +134,10 @@ resource "aws_iam_role_policy" "api_uat" {
         Resource = aws_dynamodb_table.menu_items.arn
       },
       {
-        Sid      = "EmployeeAttendanceEnrollment"
-        Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
-        Resource = aws_dynamodb_table.employees.arn
-      },
-      {
-        Sid      = "AttendanceEventsTable"
-        Effect   = "Allow"
-        Action   = ["dynamodb:PutItem", "dynamodb:Query"]
-        Resource = [aws_dynamodb_table.attendance_events.arn, "${aws_dynamodb_table.attendance_events.arn}/index/*"]
-      },
-      {
         Sid      = "AuditEventsWrite"
         Effect   = "Allow"
         Action   = ["dynamodb:PutItem"]
         Resource = aws_dynamodb_table.audit_events.arn
-      },
-      {
-        Sid    = "AttendanceFaceCollection"
-        Effect = "Allow"
-        Action = [
-          "rekognition:IndexFaces",
-          "rekognition:SearchFacesByImage",
-          "rekognition:DeleteFaces",
-          "rekognition:CreateUser",
-          "rekognition:DeleteUser",
-          "rekognition:AssociateFaces",
-          "rekognition:DisassociateFaces",
-        ]
-        Resource = aws_rekognition_collection.attendance_uat.arn
-      },
-      {
-        # DetectFaces does not support resource-level permissions.
-        Sid      = "AttendanceDetectFaces"
-        Effect   = "Allow"
-        Action   = ["rekognition:DetectFaces"]
-        Resource = "*"
       },
       {
         Sid      = "MenuIngredientsTable"
@@ -224,7 +183,6 @@ resource "aws_lambda_function" "api_uat" {
       COGNITO_USER_POOL_ID            = aws_cognito_user_pool.main.id
       KITCHEN_EVENTS_HTTP_URL         = aws_cloudformation_stack.kitchen_print_uat.outputs["httpUrl"]
       KITCHEN_EVENTS_REGION           = var.aws_region
-      ATTENDANCE_COLLECTION_ID        = aws_rekognition_collection.attendance_uat.collection_id
     }
   }
 

@@ -58,11 +58,6 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "GET /api/feedback": () => import("../../app/api/feedback/route"),
   "POST /api/feedback": () => import("../../app/api/feedback/route"),
   "GET /api/card-present": () => import("../../app/api/card-present/route"),
-  "POST /api/attendance/clock": () => import("../../app/api/attendance/clock/route"),
-  "POST /api/attendance/identify": () => import("../../app/api/attendance/identify/route"),
-  "GET /api/attendance/state": () => import("../../app/api/attendance/state/route"),
-  "GET /api/attendance/events": () => import("../../app/api/attendance/events/route"),
-  "POST /api/attendance/manual-event": () => import("../../app/api/attendance/manual-event/route"),
   "POST /api/platform-tickets/interpret": () => import("../../app/api/platform-tickets/interpret/route"),
   "GET /api/tablet/v1/menu": () => import("../../app/api/tablet/v1/menu/route"),
   "GET /api/tablet/v1/orders": () => import("../../app/api/tablet/v1/orders/route"),
@@ -76,8 +71,6 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
 };
 
 const DYNAMIC_ROUTES: Array<{ method: string; pattern: RegExp; load: () => Promise<RouteModule>; param?: string }> = [
-  { method: "POST", pattern: /^\/api\/attendance\/employees\/([^/]+)\/enroll$/, param: "id", load: () => import("../../app/api/attendance/employees/[id]/enroll/route") },
-  { method: "DELETE", pattern: /^\/api\/attendance\/employees\/([^/]+)\/biometric-enrollment$/, param: "id", load: () => import("../../app/api/attendance/employees/[id]/biometric-enrollment/route") },
   { method: "GET", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/route") },
   { method: "PATCH", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/route") },
   { method: "POST", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)\/cancel$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/cancel/route") },

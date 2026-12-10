@@ -29,12 +29,6 @@ export function isAdminRequest(req: NextRequest): boolean {
   return groups.some((g) => g === "Administrator" || g === "Overlord");
 }
 
-/** Administrators, Overlord and Managers may view attendance. */
-export function isAttendanceViewer(req: NextRequest): boolean {
-  const groups = groupsOf(req);
-  if (groups === null) return !process.env.AWS_LAMBDA_FUNCTION_NAME;
-  return groups.some((g) => g === "Administrator" || g === "Overlord" || g === "Manager");
-}
 /** Destructive operations (such as order cancellation) require Overlord. */
 export function isOverlordRequest(req: NextRequest): boolean {
   const groups = groupsOf(req);
