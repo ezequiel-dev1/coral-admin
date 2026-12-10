@@ -1482,6 +1482,8 @@ export type Employee = {
   id: string;
   createdAt: string;
   fullName: string;
+  /** Optional 4-digit employee number, unique across employees (kept as text to preserve leading zeros). */
+  employeeNumber?: string;
   position: string;
   phone: string;
   email: string;
@@ -1513,7 +1515,7 @@ export async function fetchEmployees(): Promise<Employee[]> {
     // Records saved before multiple contacts existed hold a single free-text string.
     const { emergencyContact: legacy, ...rest } = e;
     const contacts = e.emergencyContacts ?? (legacy?.trim() ? [{ name: legacy.trim(), relationship: "", phone: "" }] : []);
-    return { ...rest, email: e.email ?? "", emergencyContacts: contacts, documents: e.documents ?? [] } as Employee;
+    return { ...rest, employeeNumber: e.employeeNumber ?? "", email: e.email ?? "", emergencyContacts: contacts, documents: e.documents ?? [] } as Employee;
   });
   return items.sort((a, b) => a.fullName.localeCompare(b.fullName));
 }

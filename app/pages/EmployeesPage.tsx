@@ -52,6 +52,7 @@ const selectClass =
 function emptyForm(): EmployeeInput {
   return {
     fullName: "",
+    employeeNumber: "",
     position: "",
     phone: "",
     email: "",
@@ -131,7 +132,12 @@ export function EmployeesPage() {
 
   const bank = form.bankAccount ?? emptyBankAccount();
   const bankError = bankAccountError(bank);
-  const canSave = form.fullName.trim() !== "" && form.weeklySalary >= 0 && !bankError;
+  const employeeNumber = form.employeeNumber ?? "";
+  const employeeNumberFormatError = employeeNumber !== "" && !/^\d{4}$/.test(employeeNumber);
+  const employeeNumberTaken =
+    employeeNumber !== "" && employees.some((e) => e.id !== editing?.id && (e.employeeNumber ?? "") === employeeNumber);
+  const canSave =
+    form.fullName.trim() !== "" && form.weeklySalary >= 0 && !bankError && !employeeNumberFormatError && !employeeNumberTaken;
   function setBank(patch: Partial<typeof bank>) {
     const next = { ...bank, ...patch };
     if ("number" in patch) {
@@ -202,6 +208,7 @@ export function EmployeesPage() {
 
   const columns: ColumnDef<Employee, unknown>[] = useMemo(
     () => [
+      { accessorKey: "employeeNumber", header: t("employees.employeeNumber"), size: 110, cell: ({ getValue }) => (getValue() as string) || "—" },
       { accessorKey: "fullName", header: t("employees.fullName"), size: 220 },
       { accessorKey: "position", header: t("employees.position"), size: 160, meta: { filterVariant: "checkbox" } },
       {
@@ -295,7 +302,7 @@ export function EmployeesPage() {
   const set = <K extends keyof EmployeeInput>(k: K, v: EmployeeInput[K]) => setForm((f) => ({ ...f, [k]: v }));
   const mobileEmployees = employees.filter((employee) => {
     const query = mobileSearch.trim().toLocaleLowerCase();
-    return !query || [employee.fullName, employee.position, employee.phone].some((value) => value.toLocaleLowerCase().includes(query));
+    return !query || [employee.fullName, employee.employeeNumber ?? "", employee.position, employee.phone].some((value) => value.toLocaleLowerCase().includes(query));
   });
 
   return (
@@ -357,6 +364,7 @@ export function EmployeesPage() {
                     </Badge>
                   </div>
                   <dl className="employee-mobile-details">
+                    <div><dt>{t("employees.employeeNumber")}</dt><dd>{employee.employeeNumber || "—"}</dd></div>
                     <div><dt>{t("employees.weeklySalary")}</dt><dd>{formatMXN(employee.weeklySalary)}</dd></div>
                     <div><dt>{t("employees.paymentMethod")}</dt><dd>{t(`employees.pay_${employee.paymentMethod}`)}</dd></div>
                     <div><dt>{t("employees.phone")}</dt><dd>{employee.phone || "—"}</dd></div>
@@ -452,14 +460,30 @@ export function EmployeesPage() {
             <DialogTitle>{editing ? t("employees.editItem") : t("employees.addItem")}</DialogTitle>
           </DialogHeader>
           <div className="grid min-w-0 gap-4 py-2 [&_.grid>*]:min-w-0">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="grid gap-2">
+            <div className="grid grid-cols-3 gap-4">
+              <div className="grid content-start gap-2">
                 <Label>{t("employees.fullName")}</Label>
                 <Input value={form.fullName} onChange={(e) => set("fullName", e.target.value)} />
               </div>
-              <div className="grid gap-2">
+              <div className="grid content-start gap-2">
                 <Label>{t("employees.position")}</Label>
                 <Input value={form.position} onChange={(e) => set("position", e.target.value)} />
+              </div>
+              <div className="grid content-start gap-2">
+                <Label>{t("employees.employeeNumber")}</Label>
+                <Input
+                  value={employeeNumber}
+                  onChange={(e) => set("employeeNumber", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="0000"
+                  aria-invalid={employeeNumberFormatError || employeeNumberTaken}
+                />
+                {(employeeNumberFormatError || employeeNumberTaken) && (
+                  <p className="text-xs text-destructive">
+                    {employeeNumberTaken ? t("employees.employeeNumberTaken") : t("employees.employeeNumberInvalid")}
+                  </p>
+                )}
               </div>
             </div>
             <div className="grid grid-cols-3 gap-4">
