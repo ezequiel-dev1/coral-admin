@@ -112,7 +112,8 @@
       "paid": "Pagada",
       "open": "Abierta",
       "held": "En espera",
-      "cancelled": "Cancelada"
+      "cancelled": "Cancelada",
+      "partial": "Pago parcial"
     },
     "date": "Fecha",
     "copy": "Copia",
@@ -124,7 +125,8 @@
       "cash": "Efectivo",
       "card": "Tarjeta",
       "transfer": "Transferencia",
-      "other": "Otro"
+      "other": "Otro",
+      "split": "Dividido"
     },
     "product": "Producto",
     "qty": "Cant.",
@@ -142,7 +144,9 @@
     "printed": "Fecha impresión",
     "printFailed": "El pago se registró, pero el recibo no se imprimió.",
     "retry": "Imprimir de nuevo",
-    "printSent": "Recibo enviado a la impresora."
+    "printSent": "Recibo enviado a la impresora.",
+    "balanceDue": "Saldo pendiente",
+    "payments": "Pagos"
   },
   "kitchenTicket": {
     "title": "Cocina",
@@ -394,7 +398,24 @@
     "markPaid": "Marcar como pagado",
     "markCancelled": "Cancelar pedido",
     "delete": "Eliminar",
-    "confirmDelete": "¿Estás seguro de que deseas eliminar este pedido?"
+    "confirmDelete": "¿Estás seguro de que deseas eliminar este pedido?",
+    "splitPayment": "Pago dividido (efectivo + tarjeta)",
+    "splitPaymentHint": "Recibe varios pagos por monto. Solo se pueden combinar efectivo y tarjeta. La propina queda fija al registrar el primer pago.",
+    "splitOffline": "El pago dividido requiere conexión a internet.",
+    "paymentAmount": "Monto de este pago",
+    "amountPaidSoFar": "Pagado hasta ahora",
+    "balanceRemaining": "Saldo pendiente",
+    "paymentsRecorded": "Pagos registrados",
+    "amountExceedsBalance": "El monto es mayor que el saldo pendiente.",
+    "amountRequired": "Ingresa un monto mayor que cero.",
+    "cardDeclined": "Tarjeta rechazada / falló",
+    "cardDeclinedHint": "No se registró nada. Elige otro método o cierra esta ventana; el saldo sigue abierto.",
+    "paymentAlreadyRecorded": "Este pago ya estaba registrado.",
+    "paymentConflict": "La cuenta cambió en otro dispositivo. Se recargó; revisa el saldo e inténtalo de nuevo.",
+    "statusPartial": "Pago parcial",
+    "tipLockedAfterPayment": "La propina y los artículos están bloqueados porque ya se registró un pago.",
+    "balanceDueBadge": "Saldo {{amount}}",
+    "printPartialReceipt": "Imprimir recibo parcial"
   },
   "menuItems": {
     "title": "Platillos",

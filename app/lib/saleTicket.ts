@@ -2,6 +2,7 @@ import { PRINT_COLUMNS, toPrinterText, type PrintJob, type PrintLine } from "./p
 import { wrap } from "./kitchenTicket";
 import { tableName } from "./tableName";
 import type { Order } from "./dynamodb";
+import { amountPaid, balanceDue, paymentsOf } from "./orderPayments";
 
 type T = (key: string, vars?: Record<string, string>) => string;
 
@@ -82,6 +83,9 @@ export function buildSaleTicket(
   // Order amounts are stored in MXN; USD tickets show them converted at the sale's rate.
   const convert = (mxn: number) => (currency === "USD" && rate ? round2(mxn / rate) : mxn);
 
+  const payments = paymentsOf(order);
+  // More than one payment, or a partially paid order, prints the payments list instead of the single payment line.
+  const isSplit = payments.length > 1 || order.status === "partial";
   const lines: (string | PrintLine)[] = [];
 
   // ---- header -------------------------------------------------------------
@@ -114,7 +118,13 @@ export function buildSaleTicket(
       rate ? `${t("saleTicket.exchangeRate")} ${money(rate)}` : "",
     ),
   );
-  lines.push(field(t("saleTicket.payment"), t(`saleTicket.pay.${order.paymentMethod}`).toUpperCase(), true));
+  lines.push(
+    field(
+      t("saleTicket.payment"),
+      t(isSplit ? "saleTicket.pay.split" : `saleTicket.pay.${order.paymentMethod}`).toUpperCase(),
+      true,
+    ),
+  );
 
   // ---- items --------------------------------------------------------------
   lines.push(DASHES);
@@ -159,7 +169,20 @@ export function buildSaleTicket(
     size: 2,
   });
 
-  if (order.paymentMethod === "cash") {
+  if (isSplit) {
+    lines.push("");
+    lines.push({ text: toPrinterText(t("saleTicket.payments")), bold: true });
+    for (const p of payments) {
+      lines.push(row(t(`saleTicket.pay.${p.method}`), money(p.amount)));
+      if (p.method === "cash" && p.amountTendered !== undefined) {
+        const cur = p.currency ?? "MXN";
+        lines.push(row(`  ${t("saleTicket.paid")} ${cur}`, money(p.amountTendered)));
+        lines.push(row(`  ${t("saleTicket.change")} ${cur}`, money(p.change ?? 0)));
+      }
+    }
+    lines.push(row(t("saleTicket.paid"), money(amountPaid(order)), true));
+    if (balanceDue(order) > 0) lines.push(row(t("saleTicket.balanceDue"), money(balanceDue(order)), true));
+  } else if (order.paymentMethod === "cash") {
     const total = convert(order.total);
     const paid = order.amountTendered ?? total;
     const change = order.change ?? round2(Math.max(paid - total, 0));

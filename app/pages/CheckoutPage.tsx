@@ -50,6 +50,8 @@ import {
   type CashEvidence,
   saveOpenCheck,
   closeCheckPaid,
+  recordPayment,
+  type OrderPayment,
   getExchangeRate,
   setExchangeRate,
   type Currency,
@@ -65,11 +67,9 @@ import { uploadCorteEvidence, uploadTransferEvidence, getObjectUrl } from "../li
 import { tableName } from "../lib/tableName";
 import { printAgent, canUsePrintAgent, toPrinterText, PRINT_COLUMNS, type AgentResult } from "../lib/printAgent";
 import { buildSaleTickets } from "../lib/saleTicket";
+import { amountPaid, balanceDue, cardPaymentFees, paymentsOf, validateNewPayment } from "../lib/orderPayments";
 import { useIsTouchDevice } from "./IngredientPicker";
 import { SplitCheckDialog, type SplitBucketResult } from "./SplitCheckDialog";
-
-/** BBVA Terminal charges a flat 2.5% processing fee on card sales. */
-const BBVA_TERMINAL_FEE_RATE = 0.025;
 
 /** Bank details shown to the customer when paying by transfer. */
 const TRANSFER_DETAILS = {
@@ -172,7 +172,24 @@ export function CheckoutPage() {
   const [mergeMode, setMergeMode] = useState(false);
   const [mergeSelection, setMergeSelection] = useState<string[]>([]);
   const [mergingChecks, setMergingChecks] = useState(false);
-
+  // Split payment (cash + card by amount): toggle, this payment's amount, and card-declined notice.
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitAmountInput, setSplitAmountInput] = useState("");
+  const [cardDeclined, setCardDeclined] = useState(false);
+  const [paymentMsg, setPaymentMsg] = useState<string | null>(null);
+  // Id of the payment being recorded; reused on retry so a lost response can be detected.
+  const paymentAttemptId = useRef<string | null>(null);
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
   // Recent orders view
   const [showOrders, setShowOrders] = useState(false);
 
@@ -318,6 +335,16 @@ export function CheckoutPage() {
     }
   }
 
+  /** Reload orders and open checks without the page-level loading state (the checkout dialog stays open). */
+  async function refreshChecks() {
+    try {
+      const [ords, checks] = await Promise.all([fetchOrders(), fetchOpenChecks()]);
+      setOrders(checkoutOrders(ords));
+      setOpenChecks(checkoutOrders(checks));
+    } catch (err) {
+      console.error("Failed to refresh checks:", err);
+    }
+  }
   /** Reload just the open checks (after a table is paid/closed). */
   async function reloadOpenChecks() {
     try {
@@ -339,8 +366,22 @@ export function CheckoutPage() {
     setCurrentCheckId(order.id);
     setCart(order.items);
     setOrderNotes(order.notes);
+    resetSplitPayment();
+    if (order.status === "partial") {
+      // Items and tip are locked once a payment exists; show the stored tip and resume the split.
+      setCustomPctMode(false);
+      setCustomPctInput("");
+      setTipInput(order.tip > 0 ? String(order.tip) : "");
+      setSplitMode(true);
+    }
   }
-
+  function resetSplitPayment() {
+    setSplitMode(false);
+    setSplitAmountInput("");
+    setCardDeclined(false);
+    setPaymentMsg(null);
+    paymentAttemptId.current = null;
+  }
   function toggleMergeSelection(id: string) {
     setMergeSelection((selected) =>
       selected.includes(id) ? selected.filter((selectedId) => selectedId !== id) : [...selected, id]
@@ -370,6 +411,7 @@ export function CheckoutPage() {
   }
 
   function changeQuantity(menuItemId: string, delta: number) {
+    if (itemsLocked) return;
     setCart((prev) =>
       prev
         .map((l) =>
@@ -380,6 +422,7 @@ export function CheckoutPage() {
   }
 
   function removeLine(menuItemId: string) {
+    if (itemsLocked) return;
     if (!confirm(t("checkout.confirmRemoveItem"))) return;
     setCart((prev) => prev.filter((l) => l.menuItemId !== menuItemId));
   }
@@ -395,8 +438,8 @@ export function CheckoutPage() {
     setTipInput("");
     setCustomPctMode(false);
     setCustomPctInput("");
+    resetSplitPayment();
   }
-
   const subtotal = useMemo(
     () => cart.reduce((sum, l) => sum + l.unitPrice * l.quantity, 0),
     [cart]
@@ -412,11 +455,30 @@ export function CheckoutPage() {
   );
   const itemCount = useMemo(() => cart.reduce((n, l) => n + l.quantity, 0), [cart]);
 
-  // Amounts stay in MXN; for USD the customer is shown the total converted at the current rate.
+  // A check with payments recorded is "locked": its items, tip and total no longer change.
+  const activeCheck = currentCheckId ? openChecks.find((check) => check.id === currentCheckId) : undefined;
+  const paidSoFar = activeCheck ? amountPaid(activeCheck) : 0;
+  const itemsLocked = paidSoFar > 0;
+  const orderTotal = itemsLocked && activeCheck ? activeCheck.total : total;
+  const balance = itemsLocked && activeCheck ? balanceDue(activeCheck) : orderTotal;
+  const splitAmountParsed = useMemo(() => {
+    const num = parseFloat((splitAmountInput || "").replace(/[^0-9.]/g, ""));
+    return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+  }, [splitAmountInput]);
+  // MXN applied to the balance by this payment: the whole balance unless splitting by amount.
+  const paymentAmount = splitMode && splitAmountInput ? splitAmountParsed : balance;
+  const splitCheck = splitMode
+    ? validateNewPayment(
+        { status: itemsLocked ? "partial" : "open", total: orderTotal, payments: activeCheck?.payments ?? [] },
+        { method: paymentMethod, amount: paymentAmount }
+      )
+    : ({ ok: true } as const);
+  const splitInvalid = !splitCheck.ok;
+  // Amounts stay in MXN; for USD the customer is shown this payment converted at the current rate.
   const payingUsd = paymentMethod === "cash" && currency === "USD";
   const totalInCurrency = useMemo(
-    () => (payingUsd && rate ? Math.round((total / rate.rate) * 100) / 100 : total),
-    [payingUsd, rate, total]
+    () => (payingUsd && rate ? Math.round((paymentAmount / rate.rate) * 100) / 100 : paymentAmount),
+    [payingUsd, rate, paymentAmount]
   );
   const received = useMemo(() => {
     const num = parseFloat((amountReceived || "").replace(/[^0-9.]/g, ""));
@@ -435,7 +497,8 @@ export function CheckoutPage() {
   useEffect(() => {
     if (!selectedTable) return;
     if (cart.length === 0 && !currentCheckId) return;
-
+    // A check with payments is no longer "open", so saving would be rejected; its cart is read-only anyway.
+    if (itemsLocked) return;
     let cancelled = false;
     const handle = setTimeout(async () => {
       setCheckSaving(true);
@@ -540,10 +603,11 @@ export function CheckoutPage() {
 
     for (const order of orders) {
       if (order.status === "cancelled") continue;
-      const fee = order.processingFee ?? 0;
-      if (order.paymentMethod !== "card" || fee <= 0) continue;
-      const net = order.netAmount ?? 0;
-
+      // Card fees and net come from the card payments only (a split order also has cash).
+      const cardPayments = paymentsOf(order).filter((p) => p.method === "card");
+      const fee = cardPayments.reduce((sum, p) => sum + (p.processingFee ?? 0), 0);
+      if (fee <= 0) continue;
+      const net = cardPayments.reduce((sum, p) => sum + (p.netAmount ?? 0), 0);
       cardOrders += 1;
       allTimeFees = Math.round((allTimeFees + fee) * 100) / 100;
       allTimeNet = Math.round((allTimeNet + net) * 100) / 100;
@@ -715,7 +779,16 @@ export function CheckoutPage() {
   async function handleSubmitOrder() {
     if (cart.length === 0 || !selectedTable) return;
     if (usdNeedsRate || receivedShort) return;
-
+    if (splitMode && !online) return;
+    if (splitMode && !splitCheck.ok) {
+      setPaymentMsg(t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired"));
+      return;
+    }
+    // Cash and card go through recordPayment (single payment or one of several); transfer/other close the check as before.
+    if (paymentMethod === "cash" || paymentMethod === "card") {
+      await handleRecordPayment();
+      return;
+    }
     // BBVA Terminal payments are confirmed by the cashier and recorded
     // immediately; no Stripe transaction or webhook is awaited.
     setSubmitting(true);
@@ -742,11 +815,7 @@ export function CheckoutPage() {
           return;
         }
       }
-      const isCash = paymentMethod === "cash";
-      const processingFee =
-        paymentMethod === "card"
-          ? Math.round(total * BBVA_TERMINAL_FEE_RATE * 100) / 100
-          : 0;
+      const processingFee = 0;
       await closeCheckPaid(checkId, {
         tip,
         total,
@@ -755,9 +824,6 @@ export function CheckoutPage() {
         cashier: user?.name || user?.email || "",
         currency: payingUsd ? "USD" : "MXN",
         exchangeRate: rate?.rate,
-        // Cash only: what the customer handed over (defaults to the exact total) and the change.
-        amountTendered: isCash ? (received > 0 ? received : totalInCurrency) : undefined,
-        change: isCash ? changeDue : undefined,
         processingFee,
         netAmount: Math.round((total - processingFee) * 100) / 100,
       });
@@ -767,7 +833,7 @@ export function CheckoutPage() {
       clearCart();
       await loadData();
       // Customer copy + restaurant copy. Failure doesn't undo the payment.
-      await printSaleReceipt(checkId, isCash);
+      await printSaleReceipt(checkId);
     } catch (err) {
       console.error("Failed to record order:", err);
     } finally {
@@ -775,6 +841,93 @@ export function CheckoutPage() {
     }
   }
 
+  /**
+   * Record one cash or card payment for the check. Pays it off when it covers the balance (receipt, close
+   * the dialog); otherwise the check becomes "partial" and the dialog stays open for the next payment.
+   * Nothing is rolled back if a later payment fails: recorded payments stay on the check.
+   */
+  async function handleRecordPayment() {
+    if (!selectedTable || (paymentMethod !== "cash" && paymentMethod !== "card")) return;
+    setSubmitting(true);
+    setPaymentMsg(null);
+    try {
+      // Before the first payment, make sure the check exists and holds the latest cart.
+      const checkId = itemsLocked && currentCheckId
+        ? currentCheckId
+        : await saveOpenCheck(currentCheckId, {
+            tableLabel: selectedTable,
+            server: user?.name || user?.email || "",
+            items: cart,
+            subtotal,
+            tax,
+            total: Math.round((subtotal + tax) * 100) / 100,
+            notes: orderNotes.trim(),
+          });
+      if (!currentCheckId) setCurrentCheckId(checkId);
+      const isCash = paymentMethod === "cash";
+      paymentAttemptId.current ??= `pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const payment: OrderPayment = {
+        id: paymentAttemptId.current,
+        method: paymentMethod,
+        amount: paymentAmount,
+        paidAt: new Date().toISOString(),
+        ...((user?.name || user?.email) && { cashier: user?.name || user?.email }),
+        ...(isCash
+          ? {
+              currency: payingUsd ? ("USD" as Currency) : ("MXN" as Currency),
+              ...(rate?.rate !== undefined && { exchangeRate: rate.rate }),
+              amountTendered: received > 0 ? received : totalInCurrency,
+              change: changeDue,
+            }
+          : cardPaymentFees(paymentAmount)),
+      };
+      let status: "partial" | "paid";
+      try {
+        status = (
+          await recordPayment(checkId, payment, {
+            expectedPaid: paidSoFar,
+            existing: activeCheck?.payments ?? [],
+            tip,
+            total: orderTotal,
+          })
+        ).status;
+      } catch (err) {
+        // A lost response may still have written the payment: look for its id before reporting a failure.
+        const fresh = await getOrder(checkId).catch(() => null);
+        const stored = fresh?.payments?.find((p) => p.id === payment.id);
+        if (!fresh || !stored) {
+          console.error("Failed to record payment:", err);
+          setPaymentMsg(t("checkout.paymentConflict"));
+          await refreshChecks();
+          return;
+        }
+        setPaymentMsg(t("checkout.paymentAlreadyRecorded"));
+        status = fresh.status === "paid" ? "paid" : "partial";
+      }
+      paymentAttemptId.current = null;
+      if (status === "paid") {
+        resetSplitPayment();
+        setProofFile(null);
+        setProofMsg(null);
+        setShowCheckout(false);
+        clearCart();
+        await loadData();
+        // Customer copy + restaurant copy. Failure doesn't undo the payment.
+        await printSaleReceipt(checkId, isCash);
+      } else {
+        // Balance remains: keep the check (and its table) open, show the new balance, no receipt yet.
+        setSplitAmountInput("");
+        setAmountReceived("");
+        setCardDeclined(false);
+        await refreshChecks();
+        if (isCash) await openCashDrawer();
+      }
+    } catch (err) {
+      console.error("Failed to record payment:", err);
+    } finally {
+      setSubmitting(false);
+    }
+  }
   /** Send the current itemized check to the register thermal printer. */
   async function printCheck() {
     if (cart.length === 0 || printingCheck) return;
@@ -831,6 +984,8 @@ export function CheckoutPage() {
   /** Close the checkout dialog and clear pending transfer evidence. */
   function closeCheckout() {
     setShowCheckout(false);
+    setCardDeclined(false);
+    setPaymentMsg(null);
     setProofFile(null);
     setProofMsg(null);
   }
@@ -868,18 +1023,23 @@ export function CheckoutPage() {
   const cashToday = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    const todays = orders.filter(
-      (o) =>
-        o.status === "paid" &&
-        o.paymentMethod === "cash" &&
-        new Date(o.paidAt || o.createdAt).getTime() >= start.getTime()
-    );
-    return {
-      count: todays.length,
-      sales: todays.reduce((s, o) => s + (o.total - (o.tip ?? 0)), 0),
-      tips: todays.reduce((s, o) => s + (o.tip ?? 0), 0),
-      total: todays.reduce((s, o) => s + o.total, 0),
-    };
+    // Each cash payment counts on the day it was taken (paid and partially paid orders). The order's tip
+    // goes with its final payment.
+    let count = 0;
+    let sales = 0;
+    let tips = 0;
+    for (const o of orders) {
+      if (o.status !== "paid" && o.status !== "partial") continue;
+      const payments = paymentsOf(o);
+      payments.forEach((p, i) => {
+        if (p.method !== "cash" || new Date(p.paidAt || o.createdAt).getTime() < start.getTime()) return;
+        const tip = o.status === "paid" && i === payments.length - 1 ? (o.tip ?? 0) : 0;
+        count += 1;
+        sales += p.amount - tip;
+        tips += tip;
+      });
+    }
+    return { count, sales, tips, total: sales + tips };
   }, [orders]);
 
   // CurrencyInput reports formatted strings like "$1,234.00"; strip to a number.
@@ -890,24 +1050,28 @@ export function CheckoutPage() {
   const bankToday = useMemo(() => {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
-    const todays = orders.filter(
-      (o) =>
-        o.status === "paid" &&
-        (o.paymentMethod === "card" || o.paymentMethod === "transfer") &&
-        new Date(o.paidAt || o.createdAt).getTime() >= start.getTime()
-    );
-    const sum = (list: Order[], f: (o: Order) => number) =>
-      list.reduce((s, o) => s + f(o), 0);
-    const card = todays.filter((o) => o.paymentMethod === "card");
-    const transfer = todays.filter((o) => o.paymentMethod === "transfer");
+    // Each card/transfer payment counts on the day it was taken (paid and partially paid orders).
+    const todays: OrderPayment[] = [];
+    for (const o of orders) {
+      if (o.status !== "paid" && o.status !== "partial") continue;
+      for (const p of paymentsOf(o)) {
+        if ((p.method === "card" || p.method === "transfer") && new Date(p.paidAt || o.createdAt).getTime() >= start.getTime()) {
+          todays.push(p);
+        }
+      }
+    }
+    const sum = (list: OrderPayment[], f: (p: OrderPayment) => number) =>
+      list.reduce((s, p) => s + f(p), 0);
+    const card = todays.filter((p) => p.method === "card");
+    const transfer = todays.filter((p) => p.method === "transfer");
     return {
       cardCount: card.length,
-      cardTotal: sum(card, (o) => o.total),
-      cardFees: sum(card, (o) => o.processingFee ?? 0),
-      cardNet: sum(card, (o) => o.netAmount ?? o.total),
+      cardTotal: sum(card, (p) => p.amount),
+      cardFees: sum(card, (p) => p.processingFee ?? 0),
+      cardNet: sum(card, (p) => p.netAmount ?? p.amount),
       transferCount: transfer.length,
-      transferTotal: sum(transfer, (o) => o.total),
-      total: sum(todays, (o) => o.total),
+      transferTotal: sum(transfer, (p) => p.amount),
+      total: sum(todays, (p) => p.amount),
     };
   }, [orders]);
 
@@ -1078,6 +1242,8 @@ export function CheckoutPage() {
       return <Badge variant="default">{t("checkout.statusPaid")}</Badge>;
     if (status === "cancelled")
       return <Badge variant="destructive">{t("checkout.statusCancelled")}</Badge>;
+    if (status === "partial")
+      return <Badge variant="secondary">{t("checkout.statusPartial")}</Badge>;
     return <Badge variant="outline">{t("checkout.statusOpen")}</Badge>;
   }
 
@@ -1170,7 +1336,7 @@ export function CheckoutPage() {
                   {mergeMode ? t("checkout.cancel") : t("checkout.mergeChecks")}
                 </Button>
                 {!mergeMode && (
-                  <Button variant="outline" size="sm" disabled={!currentCheckId} onClick={() => setShowSplit(true)}>
+                  <Button variant="outline" size="sm" disabled={!currentCheckId || itemsLocked} onClick={() => setShowSplit(true)}>
                     {t("checkout.splitCheck")}
                   </Button>
                 )}
@@ -1213,6 +1379,11 @@ export function CheckoutPage() {
                     </span>
                     <span className="mt-1 text-xs opacity-80">{order.saleCode || order.id}</span>
                     <span className="mt-auto pt-2 text-sm font-semibold">{formatMoney(order.total)}</span>
+                    {order.status === "partial" && (
+                      <span className="text-xs font-medium">
+                        {t("checkout.balanceDueBadge", { amount: formatMoney(balanceDue(order)) })}
+                      </span>
+                    )}
                     <span className="text-xs opacity-80">{order.items.reduce((count, item) => count + item.quantity, 0)} {t("checkout.itemsLabel")}</span>
                   </button>
                   );
@@ -1257,6 +1428,7 @@ export function CheckoutPage() {
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => changeQuantity(line.menuItemId, -1)}
+                      disabled={itemsLocked}
                       aria-label={t("checkout.decrease")}
                     >
                       <Minus />
@@ -1266,6 +1438,7 @@ export function CheckoutPage() {
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => changeQuantity(line.menuItemId, 1)}
+                      disabled={itemsLocked}
                       aria-label={t("checkout.increase")}
                     >
                       <Plus />
@@ -1274,6 +1447,7 @@ export function CheckoutPage() {
                       variant="ghost"
                       size="icon-sm"
                       onClick={() => removeLine(line.menuItemId)}
+                      disabled={itemsLocked}
                       aria-label={t("checkout.remove")}
                     >
                       <Trash2 />
@@ -1347,11 +1521,33 @@ export function CheckoutPage() {
               </div>
               <div className="mt-1 flex justify-between border-t border-[var(--border)] pt-1 text-base font-semibold">
                 <span>{t("checkout.total")}</span>
-                <span>{formatMoney(total)}</span>
+                <span>{formatMoney(orderTotal)}</span>
               </div>
+              {itemsLocked && (
+                <>
+                  <div className="flex justify-between text-[var(--text-muted)]">
+                    <span>{t("checkout.amountPaidSoFar")}</span>
+                    <span>{formatMoney(paidSoFar)}</span>
+                  </div>
+                  <div className="flex justify-between font-semibold">
+                    <span>{t("checkout.balanceRemaining")}</span>
+                    <span>{formatMoney(balance)}</span>
+                  </div>
+                  <div className="mt-2 border-t border-[var(--border)] pt-2">
+                    <p className="mb-1 text-xs font-medium">{t("checkout.paymentsRecorded")}</p>
+                    {(activeCheck?.payments ?? []).map((p) => (
+                      <div key={p.id} className="flex justify-between text-xs text-[var(--text-muted)]">
+                        <span>
+                          {p.method === "card" ? t("checkout.payCard") : t("checkout.payCash")} · {formatDate(p.paidAt)}
+                        </span>
+                        <span>{formatMoney(p.amount)}</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
-
-            <div className="grid gap-2">
+            <fieldset disabled={itemsLocked} className="m-0 grid min-w-0 gap-2 border-0 p-0">
               <Label>{t("checkout.tip")}</Label>
               <div className="flex flex-wrap gap-2">
                 {[10, 15, 20].map((pct) => (
@@ -1439,8 +1635,52 @@ export function CheckoutPage() {
                 step={10}
                 placeholder={t("checkout.customTip")}
               />
+              {itemsLocked && (
+                <p className="text-xs text-[var(--text-muted)]">{t("checkout.tipLockedAfterPayment")}</p>
+              )}
+            </fieldset>
+            <div className="grid gap-1.5 rounded-lg border border-input p-3">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={splitMode}
+                  disabled={itemsLocked || !online}
+                  onChange={(e) => {
+                    setSplitMode(e.target.checked);
+                    setSplitAmountInput("");
+                    setCardDeclined(false);
+                    setPaymentMsg(null);
+                    // Only cash and card can be combined.
+                    if (e.target.checked && paymentMethod !== "cash" && paymentMethod !== "card") {
+                      setPaymentMethod("cash");
+                    }
+                  }}
+                />
+                {t("checkout.splitPayment")}
+              </label>
+              <p className="text-xs text-[var(--text-muted)]">
+                {online ? t("checkout.splitPaymentHint") : t("checkout.splitOffline")}
+              </p>
             </div>
-
+            {splitMode && (
+              <div className="grid gap-1.5">
+                <Label>{t("checkout.paymentAmount")}</Label>
+                <CurrencyInput
+                  value={splitAmountInput}
+                  onChange={(v) => {
+                    setSplitAmountInput(v);
+                    setPaymentMsg(null);
+                  }}
+                  step={50}
+                  placeholder={formatMoney(balance)}
+                />
+                {splitAmountInput && !splitCheck.ok && (
+                  <p role="status" className="text-xs text-destructive">
+                    {t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired")}
+                  </p>
+                )}
+              </div>
+            )}
             <div className="grid gap-2">
               <Label>{t("checkout.paymentMethod")}</Label>
               <select
@@ -1458,8 +1698,8 @@ export function CheckoutPage() {
               >
                 <option value="cash">{t("checkout.payCash")}</option>
                 <option value="card">{t("checkout.payCard")}</option>
-                <option value="transfer">{t("checkout.payTransfer")}</option>
-                <option value="other">{t("checkout.payOther")}</option>
+                {!splitMode && <option value="transfer">{t("checkout.payTransfer")}</option>}
+                {!splitMode && <option value="other">{t("checkout.payOther")}</option>}
               </select>
             </div>
 
@@ -1535,8 +1775,22 @@ export function CheckoutPage() {
                   <Label className="mb-0">{t("checkout.bbvaTerminalTitle")}</Label>
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {t("checkout.bbvaTerminalInstructions", { amount: formatMoney(total) })}
+                  {t("checkout.bbvaTerminalInstructions", { amount: formatMoney(paymentAmount) })}
                 </p>
+                {splitMode && (
+                  <>
+                    <Button type="button" variant="outline" size="sm" onClick={() => {
+                      // Nothing is recorded for a declined card; the next attempt is a new payment.
+                      paymentAttemptId.current = null;
+                      setCardDeclined(true);
+                    }}>
+                      {t("checkout.cardDeclined")}
+                    </Button>
+                    {cardDeclined && (
+                      <p role="status" className="text-xs text-destructive">{t("checkout.cardDeclinedHint")}</p>
+                    )}
+                  </>
+                )}
               </div>
             )}
 
@@ -1697,12 +1951,21 @@ export function CheckoutPage() {
 
           <DialogFooter>
             <>
+                {paymentMsg && (
+                  <p role="status" className="mr-auto text-xs text-destructive">{paymentMsg}</p>
+                )}
+                {itemsLocked && currentCheckId && (
+                  <Button variant="outline" onClick={() => printSaleReceipt(currentCheckId)} disabled={!canUsePrintAgent()}>
+                    <Printer data-icon="inline-start" />
+                    {t("checkout.printPartialReceipt")}
+                  </Button>
+                )}
                 <Button variant="outline" onClick={closeCheckout}>
                   {t("checkout.cancel")}
                 </Button>
                 <Button
                   onClick={() => handleSubmitOrder()}
-                  disabled={submitting || usdNeedsRate || receivedShort}
+                  disabled={submitting || usdNeedsRate || receivedShort || splitInvalid || (splitMode && !online)}
                 >
                   {submitting ? t("checkout.saving") : paymentMethod === "card" ? t("checkout.recordBbvaPayment") : t("checkout.recordPayment")}
                 </Button>
@@ -2204,7 +2467,7 @@ export function CheckoutPage() {
                             <CheckCircle2 />
                           </Button>
                         )}
-                        {order.status !== "cancelled" && (
+                        {order.status !== "cancelled" && order.status !== "partial" && (
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -2215,6 +2478,7 @@ export function CheckoutPage() {
                             <XCircle />
                           </Button>
                         )}
+                        {order.status !== "partial" && (
                         <Button
                           variant="ghost"
                           size="icon-sm"
@@ -2224,6 +2488,7 @@ export function CheckoutPage() {
                         >
                           <Trash2 />
                         </Button>
+                        )}
                       </div>
                     </div>
                   </div>

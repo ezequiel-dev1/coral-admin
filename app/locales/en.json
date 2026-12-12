@@ -112,7 +112,8 @@
       "paid": "Paid",
       "open": "Open",
       "held": "On hold",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "partial": "Partially paid"
     },
     "date": "Date",
     "copy": "Copy",
@@ -124,7 +125,8 @@
       "cash": "Cash",
       "card": "Card",
       "transfer": "Transfer",
-      "other": "Other"
+      "other": "Other",
+      "split": "Split"
     },
     "product": "Product",
     "qty": "Qty",
@@ -142,7 +144,9 @@
     "printed": "Printed",
     "printFailed": "Payment recorded, but the receipt did not print.",
     "retry": "Print again",
-    "printSent": "Receipt sent to the printer."
+    "printSent": "Receipt sent to the printer.",
+    "balanceDue": "Balance due",
+    "payments": "Payments"
   },
   "kitchenTicket": {
     "title": "Kitchen",
@@ -394,7 +398,24 @@
     "markPaid": "Mark as paid",
     "markCancelled": "Cancel order",
     "delete": "Delete",
-    "confirmDelete": "Are you sure you want to delete this order?"
+    "confirmDelete": "Are you sure you want to delete this order?",
+    "splitPayment": "Split payment (cash + card)",
+    "splitPaymentHint": "Take several payments by amount. Only cash and card can be combined. The tip is fixed once the first payment is recorded.",
+    "splitOffline": "Split payment needs an internet connection.",
+    "paymentAmount": "Amount for this payment",
+    "amountPaidSoFar": "Paid so far",
+    "balanceRemaining": "Balance remaining",
+    "paymentsRecorded": "Payments recorded",
+    "amountExceedsBalance": "The amount is more than the remaining balance.",
+    "amountRequired": "Enter an amount greater than zero.",
+    "cardDeclined": "Card declined / failed",
+    "cardDeclinedHint": "Nothing was recorded. Choose another method or close this window; the balance stays open.",
+    "paymentAlreadyRecorded": "This payment was already recorded.",
+    "paymentConflict": "This check changed on another device. Reloaded; review the balance and try again.",
+    "statusPartial": "Partially paid",
+    "tipLockedAfterPayment": "The tip and items are locked because a payment was already recorded.",
+    "balanceDueBadge": "Balance {{amount}}",
+    "printPartialReceipt": "Print partial receipt"
   },
   "menuItems": {
     "title": "Dishes",

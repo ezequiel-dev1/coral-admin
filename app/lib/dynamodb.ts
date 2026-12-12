@@ -547,8 +547,9 @@ export type VoidedLine = OrderLineItem & { voidReason: string; voidedAt: string 
 /**
  * "sent" is for platform (delivery marketplace) orders: the kitchen ticket was sent and the order never goes through
  * checkout. Checkout, reports and the overview only look at open/held/paid orders, so "sent" stays out of them.
+ * "partial" is a check with at least one split payment recorded and a balance still due; it keeps its table occupied.
  */
-export type OrderStatus = "open" | "paid" | "cancelled" | "held" | "sent";
+export type OrderStatus = "open" | "partial" | "paid" | "cancelled" | "held" | "sent";
 
 export type ServiceType = "dine-in" | "takeout" | "platform";
 
@@ -557,6 +558,31 @@ export type OrderSource = "pos" | "uber-eats" | "platform-ticket";
 export type UberWorkflowStatus = "new" | "preparing" | "completed";
 
 export type PaymentMethod = "cash" | "card" | "transfer" | "other";
+/** Methods that may be combined in a split payment. */
+export type SplitPaymentMethod = "cash" | "card";
+/**
+ * One payment applied to an order. `method` is only cash/card when written by a split payment, but legacy
+ * transfer/other orders are exposed as a synthetic payment at read time (see orderPayments.ts).
+ */
+export type OrderPayment = {
+  /** "pay-<ts>-<rand>"; generated once per dialog attempt, so a retry can be detected. */
+  id: string;
+  method: PaymentMethod;
+  /** MXN applied to the order balance (excludes change). */
+  amount: number;
+  paidAt: string;
+  cashier?: string;
+  // cash only
+  currency?: Currency;
+  exchangeRate?: number;
+  /** Cash handed over, in `currency`. */
+  amountTendered?: number;
+  /** Change returned, in `currency`. */
+  change?: number;
+  // card only
+  processingFee?: number;
+  netAmount?: number;
+};
 
 export type Order = {
   id: string;
@@ -642,6 +668,10 @@ export type Order = {
   amountTendered?: number;
   /** Change returned to the customer, in `currency`. */
   change?: number;
+  /** Payments applied to this order, in order. Absent on orders paid before split payment existed. */
+  payments?: OrderPayment[];
+  /** Sum of `payments[].amount` (MXN). Denormalized so recordPayment can condition on it. */
+  amountPaid?: number;
 };
 
 export type Currency = "MXN" | "USD";
@@ -837,7 +867,7 @@ export async function getOrder(id: string): Promise<Order | null> {
 }
 
 /**
- * Fetch all open checks (orders with status "open"), newest first. Used by the
+ * Fetch all open checks (orders with status "open" or "partial"), newest first. Used by the
  * checkout floor plan to know which tables are occupied and to load a table's
  * in-progress cart.
  */
@@ -846,9 +876,9 @@ export async function fetchOpenChecks(): Promise<Order[]> {
   const result = await docClient.send(
     new ScanCommand({
       TableName: TABLES.orders,
-      FilterExpression: "#s = :open",
+      FilterExpression: "#s IN (:open, :partial)",
       ExpressionAttributeNames: { "#s": "status" },
-      ExpressionAttributeValues: { ":open": "open" as OrderStatus },
+      ExpressionAttributeValues: { ":open": "open" as OrderStatus, ":partial": "partial" as OrderStatus },
     })
   );
   const items = (result.Items || []) as Order[];
@@ -1127,6 +1157,94 @@ export async function closeCheckPaid(
   return { paidAt };
 }
 
+const round2 = (n: number) => Math.round(n * 100) / 100;
+/**
+ * Record one split payment (cash or card) against an order. One conditional update:
+ * - `expectedPaid` must equal the order's current `amountPaid` (optimistic concurrency: two devices cannot both
+ *   take the last of the balance, and a duplicate write of the same payment is rejected);
+ * - the first payment also writes the final `tip` and `total`;
+ * - when the new paid amount reaches `total` the order becomes "paid" and gets the order-level summary fields
+ *   (paymentMethod = card if any card payment, processingFee/netAmount summed over card payments);
+ *   otherwise it becomes "partial".
+ * `existing` is the payments already recorded (as last read). Throws if the order changed since.
+ */
+export async function recordPayment(
+  orderId: string,
+  payment: OrderPayment,
+  opts: { expectedPaid: number; existing: OrderPayment[]; tip: number; total: number }
+): Promise<{ status: "partial" | "paid"; amountPaid: number; paidAt: string }> {
+  const docClient = await getClient();
+  const newPaid = round2(opts.expectedPaid + payment.amount);
+  const isFinal = newPaid >= opts.total - 0.005;
+  const all = [...opts.existing, payment];
+  const names: Record<string, string> = { "#s": "status", "#pay": "payments" };
+  const values: Record<string, unknown> = {
+    ":open": "open" as OrderStatus,
+    ":partial": "partial" as OrderStatus,
+    ":next": (isFinal ? "paid" : "partial") as OrderStatus,
+    ":zero": 0,
+    ":expectedPaid": opts.expectedPaid,
+    ":newPaid": newPaid,
+    ":empty": [],
+    ":new": [payment],
+  };
+  let update =
+    "SET #s = :next, #pay = list_append(if_not_exists(#pay, :empty), :new), amountPaid = :newPaid";
+  // Tip and total are fixed by the first payment; later payments never change them.
+  if (opts.existing.length === 0) {
+    names["#tot"] = "total";
+    values[":tip"] = opts.tip;
+    values[":total"] = opts.total;
+    update += ", tip = :tip, #tot = :total";
+  }
+  if (payment.cashier) {
+    names["#cashier"] = "cashier";
+    values[":cashier"] = payment.cashier;
+    update += ", #cashier = :cashier";
+  }
+  if (isFinal) {
+    const cardPayments = all.filter((p) => p.method === "card");
+    const fee = round2(cardPayments.reduce((s, p) => s + (p.processingFee ?? 0), 0));
+    const cardNet = round2(cardPayments.reduce((s, p) => s + (p.netAmount ?? p.amount), 0));
+    const otherAmount = round2(all.filter((p) => p.method !== "card").reduce((s, p) => s + p.amount, 0));
+    values[":pm"] = cardPayments.length > 0 ? "card" : "cash";
+    values[":fee"] = fee;
+    values[":net"] = round2(cardNet + otherAmount);
+    values[":paidAt"] = payment.paidAt;
+    values[":emptyHistory"] = [];
+    values[":paidHistory"] = [{ status: "paid", at: payment.paidAt }];
+    update +=
+      ", paymentMethod = :pm, processingFee = :fee, netAmount = :net, paidAt = :paidAt, " +
+      "statusHistory = list_append(if_not_exists(statusHistory, :emptyHistory), :paidHistory)";
+    // A single payment keeps the order-level cash fields exactly as a legacy single payment.
+    if (all.length === 1 && payment.method === "cash") {
+      for (const [k, v] of Object.entries({
+        currency: payment.currency,
+        exchangeRate: payment.exchangeRate,
+        amountTendered: payment.amountTendered,
+        change: payment.change,
+      })) {
+        if (v === undefined) continue;
+        names[`#x_${k}`] = k;
+        values[`:x_${k}`] = v;
+        update += `, #x_${k} = :x_${k}`;
+      }
+    }
+  }
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLES.orders,
+      Key: { id: orderId },
+      ConditionExpression:
+        "attribute_exists(id) AND #s IN (:open, :partial) AND " +
+        "((attribute_not_exists(amountPaid) AND :expectedPaid = :zero) OR amountPaid = :expectedPaid)",
+      UpdateExpression: update,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+    })
+  );
+  return { status: isFinal ? "paid" : "partial", amountPaid: newPaid, paidAt: payment.paidAt };
+}
 export async function createOrder(order: OrderInput): Promise<Order> {
   const docClient = await getClient();
   const id = `ord-${Date.now()}`;
@@ -1172,7 +1290,10 @@ export async function unsplitCheck(
     (o) => o.tableLabel === tableLabel
   );
   if (open.length === 0) return null;
-
+  // A check with payments cannot be merged: its paid amount would be lost.
+  if (open.some((o) => (o.amountPaid ?? 0) > 0 || o.status === "partial")) {
+    throw new Error("A check with payments cannot be merged.");
+  }
   // Merge all items by menuItemId.
   const byItem = new Map<string, OrderLineItem>();
   for (const check of open) {
@@ -1299,11 +1420,14 @@ export async function updateOrderStatus(
     new UpdateCommand({
       TableName: TABLES.orders,
       Key: { id },
+      // A partially paid order is only closed by recordPayment; it cannot be marked paid or cancelled here.
+      ConditionExpression: "attribute_not_exists(#s) OR #s <> :partial",
       UpdateExpression: "SET #s = :status, paymentMethod = :paymentMethod",
       ExpressionAttributeNames: { "#s": "status" },
       ExpressionAttributeValues: {
         ":status": status,
         ":paymentMethod": paymentMethod,
+        ":partial": "partial" as OrderStatus,
       },
     })
   );
@@ -1335,10 +1459,16 @@ export async function deleteOrder(id: string): Promise<void> {
   const docClient = await getClient();
 
   await docClient.send(
-    new DeleteCommand({ TableName: TABLES.orders, Key: { id } })
+    new DeleteCommand({
+      TableName: TABLES.orders,
+      Key: { id },
+      // A partially paid order holds money already taken; it cannot be deleted.
+      ConditionExpression: "attribute_not_exists(#s) OR #s <> :partial",
+      ExpressionAttributeNames: { "#s": "status" },
+      ExpressionAttributeValues: { ":partial": "partial" as OrderStatus },
+    })
   );
 }
-
 // --- Reservations ---
 
 export type ReservationStatus =

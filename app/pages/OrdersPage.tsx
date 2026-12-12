@@ -84,6 +84,7 @@ import { authedFetch } from "../lib/apiFetch";
 import { printAgent, canUsePrintAgent } from "../lib/printAgent";
 import { buildKitchenTickets } from "../lib/kitchenTicket";
 import { buildSaleTicket } from "../lib/saleTicket";
+import { paymentsOf } from "../lib/orderPayments";
 import { fetchOrderAudit, recordOrderAudit, type AuditEvent } from "../lib/audit";
 
 type T = (key: string, vars?: Record<string, string>) => string;
@@ -1723,7 +1724,7 @@ function OrderEditor({
           ) : readOnly ? (
             <div className="grid gap-2">
               <p className="text-xs text-[var(--text-muted)]">{t("orders.readOnlyNote")}</p>
-              <Button onClick={handleReopen} disabled={busy || (draft.status === "paid" && draft.paymentMethod === "card")}>
+              <Button onClick={handleReopen} disabled={busy || (draft.status === "paid" && paymentsOf(draft).some((p) => p.method === "card"))}>
                 <RotateCcw size={14} /> {t("orders.reopen")}
               </Button>
               {draft.status === "paid" && (
@@ -1738,7 +1739,7 @@ function OrderEditor({
                   <Printer size={14} /> {t("orders.reprint")}
                 </Button>
               )}
-              {draft.status === "paid" && draft.paymentMethod === "card" && (
+              {draft.status === "paid" && paymentsOf(draft).some((p) => p.method === "card") && (
                 <p className="text-xs text-[var(--text-muted)]">{t("orders.cardNote")}</p>
               )}
             </div>

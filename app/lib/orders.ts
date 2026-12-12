@@ -1,5 +1,6 @@
 import { PutCommand, UpdateCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
 import { TABLES } from "./tables";
+import { paymentsOf } from "./orderPayments";
 import {
   getClient,
   getOrder,
@@ -211,7 +212,7 @@ export async function cancelOrder(id: string, reason: string): Promise<void> {
  * payments are settled in the BBVA Terminal and must be refunded there instead).
  */
 export async function reopenOrder(order: Order): Promise<void> {
-  if (order.status === "paid" && order.paymentMethod === "card") {
+  if (order.status === "paid" && paymentsOf(order).some((p) => p.method === "card")) {
     throw new Error("Card payments cannot be reopened. Refund them through the BBVA Terminal.");
   }
   if (order.status !== "paid" && order.status !== "cancelled") {
@@ -224,7 +225,7 @@ export async function reopenOrder(order: Order): Promise<void> {
       Key: { id: order.id },
       ConditionExpression: "#s = :current",
       UpdateExpression:
-        "SET #s = :open, tip = :zero, netAmount = :zero REMOVE paidAt, cancelReason",
+        "SET #s = :open, tip = :zero, netAmount = :zero REMOVE paidAt, cancelReason, payments, amountPaid",
       ExpressionAttributeNames: { "#s": "status" },
       ExpressionAttributeValues: { ":current": order.status, ":open": "open", ":zero": 0 },
     })

@@ -1,0 +1,76 @@
+import type { Order, OrderPayment, SplitPaymentMethod } from "./dynamodb";
+/** Balances are compared with this tolerance (pesos) to absorb rounding. */
+export const BALANCE_TOLERANCE = 0.005;
+export function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+type PaymentFields = Pick<Order, "status" | "total"> &
+  Partial<
+    Pick<
+      Order,
+      | "payments"
+      | "paymentMethod"
+      | "paidAt"
+      | "createdAt"
+      | "cashier"
+      | "currency"
+      | "exchangeRate"
+      | "amountTendered"
+      | "change"
+      | "processingFee"
+      | "netAmount"
+    >
+  >;
+/**
+ * Payments applied to an order. Orders paid before split payment existed have no `payments`;
+ * a paid one gets a single synthetic payment built from its order-level fields.
+ */
+export function paymentsOf(order: PaymentFields): OrderPayment[] {
+  if (order.payments) return order.payments;
+  if (order.status !== "paid") return [];
+  return [
+    {
+      id: "legacy",
+      method: order.paymentMethod ?? "cash",
+      amount: order.total,
+      paidAt: order.paidAt ?? order.createdAt ?? "",
+      cashier: order.cashier,
+      currency: order.currency,
+      exchangeRate: order.exchangeRate,
+      amountTendered: order.amountTendered,
+      change: order.change,
+      processingFee: order.processingFee,
+      netAmount: order.netAmount,
+    },
+  ];
+}
+/** MXN applied to the order so far. */
+export function amountPaid(order: PaymentFields): number {
+  return round2(paymentsOf(order).reduce((s, p) => s + p.amount, 0));
+}
+/** MXN still owed against `order.total` (never negative). */
+export function balanceDue(order: PaymentFields): number {
+  return Math.max(round2(order.total - amountPaid(order)), 0);
+}
+export function isFullyPaid(order: PaymentFields): boolean {
+  return order.total - amountPaid(order) <= BALANCE_TOLERANCE;
+}
+export type PaymentValidation = { ok: true } | { ok: false; reason: "method" | "amountRequired" | "amountExceedsBalance" };
+/** Check a new split payment against the order's balance. Only cash and card may be combined. */
+export function validateNewPayment(
+  order: PaymentFields,
+  payment: { method: string; amount: number },
+): PaymentValidation {
+  const method = payment.method as SplitPaymentMethod;
+  if (method !== "cash" && method !== "card") return { ok: false, reason: "method" };
+  if (!Number.isFinite(payment.amount) || payment.amount <= BALANCE_TOLERANCE) return { ok: false, reason: "amountRequired" };
+  if (payment.amount > balanceDue(order) + BALANCE_TOLERANCE) return { ok: false, reason: "amountExceedsBalance" };
+  return { ok: true };
+}
+/** BBVA Terminal charges a flat 2.5% processing fee on card sales. */
+export const CARD_FEE_RATE = 0.025;
+/** Fee fields for a card payment of `amount` MXN. Rounded per payment; this is the source of truth. */
+export function cardPaymentFees(amount: number): { processingFee: number; netAmount: number } {
+  const processingFee = round2(amount * CARD_FEE_RATE);
+  return { processingFee, netAmount: round2(amount - processingFee) };
+}
