@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, CreditCard, Download, ReceiptText, TrendingUp } from "lucide-react";
 import { fetchOrders, type Order } from "../lib/dynamodb";
-import { paymentsOf } from "../lib/orderPayments";
+import { paymentCharge, paymentsOf } from "../lib/orderPayments";
 import { useTranslation } from "../i18n/LanguageProvider";
 
 type Period = "today" | "week" | "month";
@@ -72,7 +72,7 @@ export function SalesReportPage() {
     const tips = sales.reduce((sum, order) => sum + (order.tip ?? 0), 0);
     const payment = sales.reduce<Record<string, number>>((result, order) => {
       // Each payment goes to its own method (a split order has more than one).
-      for (const p of paymentsOf(order)) result[p.method] = (result[p.method] ?? 0) + p.amount;
+      for (const p of paymentsOf(order)) result[p.method] = (result[p.method] ?? 0) + paymentCharge(p);
       return result;
     }, {});
     const items = new Map<string, { quantity: number; sales: number }>();

@@ -44,11 +44,15 @@ export function paymentsOf(order: PaymentFields): OrderPayment[] {
     },
   ];
 }
-/** MXN applied to the order so far. */
-export function amountPaid(order: PaymentFields): number {
-  return round2(paymentsOf(order).reduce((s, p) => s + p.amount, 0));
+/** MXN collected by one payment: its amount plus its own tip. */
+export function paymentCharge(p: OrderPayment): number {
+  return round2(p.amount + (p.tip ?? 0));
 }
-/** MXN still owed against `order.total` (never negative). */
+/** MXN collected on the order so far, including per-payment tips (which are also added to `order.total`). */
+export function amountPaid(order: PaymentFields): number {
+  return round2(paymentsOf(order).reduce((s, p) => s + paymentCharge(p), 0));
+}
+/** MXN still owed against `order.total` (never negative). Per-payment tips never reduce it. */
 export function balanceDue(order: PaymentFields): number {
   return Math.max(round2(order.total - amountPaid(order)), 0);
 }

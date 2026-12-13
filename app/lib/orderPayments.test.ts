@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Order, OrderPayment } from "./dynamodb";
-import { amountPaid, balanceDue, cardPaymentFees, isFullyPaid, paymentsOf, validateNewPayment } from "./orderPayments";
+import { amountPaid, balanceDue, cardPaymentFees, isFullyPaid, paymentCharge, paymentsOf, validateNewPayment } from "./orderPayments";
 const base = {
   createdAt: "2026-01-01T10:00:00.000Z",
   total: 500,
@@ -41,6 +41,27 @@ describe("balance", () => {
     expect(amountPaid(o)).toBe(300);
     expect(balanceDue(o)).toBe(200);
     expect(isFullyPaid(o)).toBe(false);
+  });
+});
+describe("per-payment tips", () => {
+  // Check of 500; first payer pays 300 + 40 tip, so the stored total becomes 540.
+  const tipped = { ...pay("card", 300), tip: 40 };
+  const o = { ...base, total: 540, tip: 40, status: "partial", payments: [tipped] } as Order;
+  it("charges amount plus tip", () => {
+    expect(paymentCharge(tipped)).toBe(340);
+    expect(paymentCharge(pay("cash", 200))).toBe(200);
+  });
+  it("does not let a tip reduce the balance", () => {
+    expect(amountPaid(o)).toBe(340);
+    expect(balanceDue(o)).toBe(200);
+    expect(validateNewPayment(o, { method: "cash", amount: 200 })).toEqual({ ok: true });
+    expect(validateNewPayment(o, { method: "cash", amount: 240 })).toEqual({ ok: false, reason: "amountExceedsBalance" });
+  });
+  it("is fully paid once amounts cover the check, whatever the tips", () => {
+    const done = { ...o, total: 560, tip: 60, status: "paid", payments: [tipped, { ...pay("cash", 200), tip: 20 }] } as Order;
+    expect(amountPaid(done)).toBe(560);
+    expect(balanceDue(done)).toBe(0);
+    expect(isFullyPaid(done)).toBe(true);
   });
 });
 describe("validateNewPayment", () => {

@@ -568,8 +568,10 @@ export type OrderPayment = {
   /** "pay-<ts>-<rand>"; generated once per dialog attempt, so a retry can be detected. */
   id: string;
   method: PaymentMethod;
-  /** MXN applied to the order balance (excludes change). */
+  /** MXN applied to the order balance (excludes change and tip). */
   amount: number;
+  /** MXN tip paid on top of `amount` with this payment (split payments). Never reduces the balance. */
+  tip?: number;
   paidAt: string;
   cashier?: string;
   // cash only
@@ -1162,7 +1164,9 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  * Record one split payment (cash or card) against an order. One conditional update:
  * - `expectedPaid` must equal the order's current `amountPaid` (optimistic concurrency: two devices cannot both
  *   take the last of the balance, and a duplicate write of the same payment is rejected);
- * - the first payment also writes the final `tip` and `total`;
+ * - the first payment writes the order's base `tip` and `total`;
+ * - each payment's own `tip` is added to the order's `tip` and `total` and to `amountPaid`, so it never
+ *   reduces the balance (`total - amountPaid`);
  * - when the new paid amount reaches `total` the order becomes "paid" and gets the order-level summary fields
  *   (paymentMethod = card if any card payment, processingFee/netAmount summed over card payments);
  *   otherwise it becomes "partial".
@@ -1174,8 +1178,10 @@ export async function recordPayment(
   opts: { expectedPaid: number; existing: OrderPayment[]; tip: number; total: number }
 ): Promise<{ status: "partial" | "paid"; amountPaid: number; paidAt: string }> {
   const docClient = await getClient();
-  const newPaid = round2(opts.expectedPaid + payment.amount);
-  const isFinal = newPaid >= opts.total - 0.005;
+  const paymentTip = round2(payment.tip ?? 0);
+  const newPaid = round2(opts.expectedPaid + payment.amount + paymentTip);
+  // `opts.total` excludes this payment's tip, so the tip does not count toward paying off the check.
+  const isFinal = opts.expectedPaid + payment.amount >= opts.total - 0.005;
   const all = [...opts.existing, payment];
   const names: Record<string, string> = { "#s": "status", "#pay": "payments" };
   const values: Record<string, unknown> = {
@@ -1190,12 +1196,15 @@ export async function recordPayment(
   };
   let update =
     "SET #s = :next, #pay = list_append(if_not_exists(#pay, :empty), :new), amountPaid = :newPaid";
-  // Tip and total are fixed by the first payment; later payments never change them.
+  // The first payment sets the base tip and total; every payment adds its own tip to both.
+  names["#tot"] = "total";
   if (opts.existing.length === 0) {
-    names["#tot"] = "total";
-    values[":tip"] = opts.tip;
-    values[":total"] = opts.total;
+    values[":tip"] = round2(opts.tip + paymentTip);
+    values[":total"] = round2(opts.total + paymentTip);
     update += ", tip = :tip, #tot = :total";
+  } else if (paymentTip > 0) {
+    values[":ptip"] = paymentTip;
+    update += ", tip = if_not_exists(tip, :zero) + :ptip, #tot = #tot + :ptip";
   }
   if (payment.cashier) {
     names["#cashier"] = "cashier";
@@ -1206,7 +1215,7 @@ export async function recordPayment(
     const cardPayments = all.filter((p) => p.method === "card");
     const fee = round2(cardPayments.reduce((s, p) => s + (p.processingFee ?? 0), 0));
     const cardNet = round2(cardPayments.reduce((s, p) => s + (p.netAmount ?? p.amount), 0));
-    const otherAmount = round2(all.filter((p) => p.method !== "card").reduce((s, p) => s + p.amount, 0));
+    const otherAmount = round2(all.filter((p) => p.method !== "card").reduce((s, p) => s + p.amount + (p.tip ?? 0), 0));
     values[":pm"] = cardPayments.length > 0 ? "card" : "cash";
     values[":fee"] = fee;
     values[":net"] = round2(cardNet + otherAmount);

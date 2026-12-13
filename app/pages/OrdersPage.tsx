@@ -110,7 +110,7 @@ function displayStatus(o: Order): DisplayStatus {
 }
 
 function statusVariant(status: DisplayStatus): "default" | "secondary" | "outline" | "destructive" {
-  if (status === "open") return "default";
+  if (status === "open" || status === "partial") return "default";
   if (status === "held" || status === "sent") return "secondary";
   if (status === "cancelled") return "destructive";
   return "outline";
@@ -216,7 +216,7 @@ export function OrdersPage() {
       // DynamoDB with every other order for reporting, but do not duplicate
       // the restaurant team's operational queue.
       if (o.source === "uber-eats") return false;
-      if (filter === "active") return o.status === "open";
+      if (filter === "active") return o.status === "open" || o.status === "partial";
       return o.status === filter;
     });
   }, [orders, filter, ordersTab, platformOrders]);
@@ -251,7 +251,7 @@ export function OrdersPage() {
     const restaurantOrders = orders.filter((o) => o.source !== "uber-eats" && !isPlatformOrder(o));
     const c = { active: 0, held: 0, paid: 0, cancelled: 0 };
     for (const o of restaurantOrders) {
-      if (o.status === "open") c.active++;
+      if (o.status === "open" || o.status === "partial") c.active++;
       else if (o.status === "held") c.held++;
       else if (o.status === "paid") c.paid++;
       else if (o.status === "cancelled") c.cancelled++;
@@ -263,13 +263,13 @@ export function OrdersPage() {
     setFilter(nextFilter);
     const matches = orders.filter((order) => {
       if (order.source === "uber-eats" || isPlatformOrder(order)) return false;
-      return nextFilter === "active" ? order.status === "open" : order.status === nextFilter;
+      return nextFilter === "active" ? order.status === "open" || order.status === "partial" : order.status === nextFilter;
     });
     setSelectedOrder(matches.length === 1 ? { ...matches[0], items: normalizeLines(matches[0].items) } : null);
   }
 
   const occupiedLabels = useMemo(
-    () => new Set(orders.filter((o) => o.status === "open").map((o) => o.tableLabel)),
+    () => new Set(orders.filter((o) => o.status === "open" || o.status === "partial").map((o) => o.tableLabel)),
     [orders]
   );
 

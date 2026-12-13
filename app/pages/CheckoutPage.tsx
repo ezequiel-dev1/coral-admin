@@ -67,7 +67,14 @@ import { uploadCorteEvidence, uploadTransferEvidence, getObjectUrl } from "../li
 import { tableName } from "../lib/tableName";
 import { printAgent, canUsePrintAgent, toPrinterText, PRINT_COLUMNS, type AgentResult } from "../lib/printAgent";
 import { buildSaleTickets } from "../lib/saleTicket";
-import { amountPaid, balanceDue, cardPaymentFees, paymentsOf, validateNewPayment } from "../lib/orderPayments";
+import {
+  amountPaid,
+  balanceDue,
+  cardPaymentFees,
+  paymentCharge as paymentChargeOf,
+  paymentsOf,
+  validateNewPayment,
+} from "../lib/orderPayments";
 import { useIsTouchDevice } from "./IngredientPicker";
 import { SplitCheckDialog, type SplitBucketResult } from "./SplitCheckDialog";
 
@@ -166,6 +173,9 @@ export function CheckoutPage() {
   // Custom-percentage tip: whether the % field is shown, and its value.
   const [customPctMode, setCustomPctMode] = useState(false);
   const [customPctInput, setCustomPctInput] = useState("");
+  // Selected tip percentage (fraction), or null for a peso amount. Kept as a percentage so a split
+  // payment's tip follows its amount as the amount is typed.
+  const [tipPct, setTipPct] = useState<number | null>(null);
 
   // Split-check dialog
   const [showSplit, setShowSplit] = useState(false);
@@ -368,10 +378,11 @@ export function CheckoutPage() {
     setOrderNotes(order.notes);
     resetSplitPayment();
     if (order.status === "partial") {
-      // Items and tip are locked once a payment exists; show the stored tip and resume the split.
+      // Items are locked once a payment exists; resume the split. Each payment picks its own tip.
       setCustomPctMode(false);
       setCustomPctInput("");
-      setTipInput(order.tip > 0 ? String(order.tip) : "");
+      setTipInput("");
+      setTipPct(null);
       setSplitMode(true);
     }
   }
@@ -436,6 +447,7 @@ export function CheckoutPage() {
     setCurrency("MXN");
     setAmountReceived("");
     setTipInput("");
+    setTipPct(null);
     setCustomPctMode(false);
     setCustomPctInput("");
     resetSplitPayment();
@@ -445,28 +457,41 @@ export function CheckoutPage() {
     [cart]
   );
   const tax = useMemo(() => Math.round(subtotal * TAX_RATE * 100) / 100, [subtotal]);
-  const tip = useMemo(() => {
-    const num = parseFloat((tipInput || "").replace(/[^0-9.]/g, ""));
-    return isNaN(num) ? 0 : Math.round(num * 100) / 100;
-  }, [tipInput]);
-  const total = useMemo(
-    () => Math.round((subtotal + tax + tip) * 100) / 100,
-    [subtotal, tax, tip]
-  );
   const itemCount = useMemo(() => cart.reduce((n, l) => n + l.quantity, 0), [cart]);
 
-  // A check with payments recorded is "locked": its items, tip and total no longer change.
+  // A check with payments recorded is "locked": its items no longer change.
   const activeCheck = currentCheckId ? openChecks.find((check) => check.id === currentCheckId) : undefined;
   const paidSoFar = activeCheck ? amountPaid(activeCheck) : 0;
   const itemsLocked = paidSoFar > 0;
-  const orderTotal = itemsLocked && activeCheck ? activeCheck.total : total;
-  const balance = itemsLocked && activeCheck ? balanceDue(activeCheck) : orderTotal;
+  const checkBase = Math.round((subtotal + tax) * 100) / 100;
   const splitAmountParsed = useMemo(() => {
     const num = parseFloat((splitAmountInput || "").replace(/[^0-9.]/g, ""));
     return isNaN(num) ? 0 : Math.round(num * 100) / 100;
   }, [splitAmountInput]);
+  // A split payment's percentage tip is on the pre-tax share of that payment's amount; otherwise on the subtotal.
+  const splitBalanceBase = itemsLocked && activeCheck ? balanceDue(activeCheck) : checkBase;
+  const tipBase = splitMode
+    ? Math.round(
+        (splitAmountInput ? splitAmountParsed : splitBalanceBase) * (checkBase > 0 ? subtotal / checkBase : 1) * 100
+      ) / 100
+    : subtotal;
+  const tip = useMemo(() => {
+    if (tipPct !== null) return Math.round(tipBase * tipPct * 100) / 100;
+    const num = parseFloat((tipInput || "").replace(/[^0-9.]/g, ""));
+    return isNaN(num) ? 0 : Math.round(num * 100) / 100;
+  }, [tipInput, tipPct, tipBase]);
+  const total = useMemo(
+    () => Math.round((subtotal + tax + tip) * 100) / 100,
+    [subtotal, tax, tip]
+  );
+  // In split mode the tip belongs to this payment and is charged on top of it; it never reduces the balance.
+  const paymentTip = splitMode ? tip : 0;
+  const orderTotal = itemsLocked && activeCheck ? activeCheck.total : splitMode ? checkBase : total;
+  const balance = itemsLocked && activeCheck ? balanceDue(activeCheck) : orderTotal;
   // MXN applied to the balance by this payment: the whole balance unless splitting by amount.
   const paymentAmount = splitMode && splitAmountInput ? splitAmountParsed : balance;
+  // MXN collected by this payment (amount plus its tip).
+  const paymentCharge = Math.round((paymentAmount + paymentTip) * 100) / 100;
   const splitCheck = splitMode
     ? validateNewPayment(
         { status: itemsLocked ? "partial" : "open", total: orderTotal, payments: activeCheck?.payments ?? [] },
@@ -477,8 +502,8 @@ export function CheckoutPage() {
   // Amounts stay in MXN; for USD the customer is shown this payment converted at the current rate.
   const payingUsd = paymentMethod === "cash" && currency === "USD";
   const totalInCurrency = useMemo(
-    () => (payingUsd && rate ? Math.round((paymentAmount / rate.rate) * 100) / 100 : paymentAmount),
-    [payingUsd, rate, paymentAmount]
+    () => (payingUsd && rate ? Math.round((paymentCharge / rate.rate) * 100) / 100 : paymentCharge),
+    [payingUsd, rate, paymentCharge]
   );
   const received = useMemo(() => {
     const num = parseFloat((amountReceived || "").replace(/[^0-9.]/g, ""));
@@ -532,8 +557,8 @@ export function CheckoutPage() {
 
   // Set tip as a percentage of the pre-tax subtotal
   function setTipPercent(pct: number) {
-    const amount = Math.round(subtotal * pct * 100) / 100;
-    setTipInput(amount > 0 ? String(amount) : "");
+    setTipPct(pct > 0 ? pct : null);
+    setTipInput("");
   }
 
   // Apply a custom percentage typed into the "Custom %" field.
@@ -541,6 +566,7 @@ export function CheckoutPage() {
     setCustomPctInput(raw);
     const pct = parseFloat((raw || "").replace(/[^0-9.]/g, ""));
     if (isNaN(pct) || pct <= 0) {
+      setTipPct(null);
       setTipInput("");
       return;
     }
@@ -548,11 +574,10 @@ export function CheckoutPage() {
   }
 
   const tipPercentActive = useMemo(() => {
-    if (subtotal <= 0 || tip <= 0) return null;
-    const pct = (tip / subtotal) * 100;
-    const match = [10, 15, 20].find((p) => Math.abs(p - pct) < 0.5);
+    if (tipPct === null) return null;
+    const match = [10, 15, 20].find((p) => Math.abs(p - tipPct * 100) < 0.01);
     return match ?? null;
-  }, [tip, subtotal]);
+  }, [tipPct]);
 
   // Shared tip pool, across non-cancelled orders. Tips are pooled and shared
   // between kitchen and servers at Saturday payout — not tracked per person.
@@ -879,7 +904,8 @@ export function CheckoutPage() {
               amountTendered: received > 0 ? received : totalInCurrency,
               change: changeDue,
             }
-          : cardPaymentFees(paymentAmount)),
+          : cardPaymentFees(paymentCharge)),
+        ...(paymentTip > 0 && { tip: paymentTip }),
       };
       let status: "partial" | "paid";
       try {
@@ -887,7 +913,8 @@ export function CheckoutPage() {
           await recordPayment(checkId, payment, {
             expectedPaid: paidSoFar,
             existing: activeCheck?.payments ?? [],
-            tip,
+            // In split mode the tip travels on each payment; otherwise it is part of the check total.
+            tip: splitMode ? 0 : tip,
             total: orderTotal,
           })
         ).status;
@@ -916,7 +943,12 @@ export function CheckoutPage() {
         await printSaleReceipt(checkId, isCash);
       } else {
         // Balance remains: keep the check (and its table) open, show the new balance, no receipt yet.
+        // The next payment chooses its own tip.
         setSplitAmountInput("");
+        setTipInput("");
+        setTipPct(null);
+        setCustomPctMode(false);
+        setCustomPctInput("");
         setAmountReceived("");
         setCardDeclined(false);
         await refreshChecks();
@@ -964,7 +996,7 @@ export function CheckoutPage() {
           "-".repeat(PRINT_COLUMNS),
           ...itemLines,
           "-".repeat(PRINT_COLUMNS),
-          { text: ticketRow(t("checkout.total"), formatMoney(total)), bold: true, size: 2 },
+          { text: ticketRow(t("checkout.total"), formatMoney(orderTotal)), bold: true, size: 2 },
         ],
         feed: 4,
         cut: true,
@@ -1031,12 +1063,16 @@ export function CheckoutPage() {
     for (const o of orders) {
       if (o.status !== "paid" && o.status !== "partial") continue;
       const payments = paymentsOf(o);
+      // Per-payment tips are on top of the amount. Any remaining order-level tip (single payment, or a split
+      // started before per-payment tips) is inside the final payment's amount.
+      const perPaymentTips = payments.reduce((s, p) => s + (p.tip ?? 0), 0);
+      const orderTip = Math.max(Math.round(((o.tip ?? 0) - perPaymentTips) * 100) / 100, 0);
       payments.forEach((p, i) => {
         if (p.method !== "cash" || new Date(p.paidAt || o.createdAt).getTime() < start.getTime()) return;
-        const tip = o.status === "paid" && i === payments.length - 1 ? (o.tip ?? 0) : 0;
+        const tip = o.status === "paid" && i === payments.length - 1 ? orderTip : 0;
         count += 1;
         sales += p.amount - tip;
-        tips += tip;
+        tips += tip + (p.tip ?? 0);
       });
     }
     return { count, sales, tips, total: sales + tips };
@@ -1066,12 +1102,12 @@ export function CheckoutPage() {
     const transfer = todays.filter((p) => p.method === "transfer");
     return {
       cardCount: card.length,
-      cardTotal: sum(card, (p) => p.amount),
+      cardTotal: sum(card, paymentChargeOf),
       cardFees: sum(card, (p) => p.processingFee ?? 0),
-      cardNet: sum(card, (p) => p.netAmount ?? p.amount),
+      cardNet: sum(card, (p) => p.netAmount ?? paymentChargeOf(p)),
       transferCount: transfer.length,
       transferTotal: sum(transfer, (p) => p.amount),
-      total: sum(todays, (p) => p.amount),
+      total: sum(todays, paymentChargeOf),
     };
   }, [orders]);
 
@@ -1470,7 +1506,7 @@ export function CheckoutPage() {
                 </div>
                 <div className="flex justify-between text-base font-semibold">
                   <span>{t("checkout.total")}</span>
-                  <span>{formatMoney(total)}</span>
+                  <span>{formatMoney(orderTotal)}</span>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -1515,10 +1551,12 @@ export function CheckoutPage() {
                 <span>{t("checkout.subtotal")}</span>
                 <span>{formatMoney(subtotal)}</span>
               </div>
-              <div className="flex justify-between text-[var(--text-muted)]">
-                <span>{t("checkout.tip")}</span>
-                <span>{formatMoney(tip)}</span>
-              </div>
+              {!splitMode && (
+                <div className="flex justify-between text-[var(--text-muted)]">
+                  <span>{t("checkout.tip")}</span>
+                  <span>{formatMoney(tip)}</span>
+                </div>
+              )}
               <div className="mt-1 flex justify-between border-t border-[var(--border)] pt-1 text-base font-semibold">
                 <span>{t("checkout.total")}</span>
                 <span>{formatMoney(orderTotal)}</span>
@@ -1540,15 +1578,18 @@ export function CheckoutPage() {
                         <span>
                           {p.method === "card" ? t("checkout.payCard") : t("checkout.payCash")} · {formatDate(p.paidAt)}
                         </span>
-                        <span>{formatMoney(p.amount)}</span>
+                        <span>
+                          {formatMoney(p.amount)}
+                          {(p.tip ?? 0) > 0 && ` + ${t("checkout.tip").toLowerCase()} ${formatMoney(p.tip ?? 0)}`}
+                        </span>
                       </div>
                     ))}
                   </div>
                 </>
               )}
             </div>
-            <fieldset disabled={itemsLocked} className="m-0 grid min-w-0 gap-2 border-0 p-0">
-              <Label>{t("checkout.tip")}</Label>
+            <fieldset disabled={itemsLocked && !splitMode} className="m-0 grid min-w-0 gap-2 border-0 p-0">
+              <Label>{splitMode ? t("checkout.paymentTip") : t("checkout.tip")}</Label>
               <div className="flex flex-wrap gap-2">
                 {[10, 15, 20].map((pct) => (
                   <button
@@ -1574,9 +1615,9 @@ export function CheckoutPage() {
                   onClick={() => {
                     setCustomPctMode(true);
                     // Seed from the current implied % if there is one.
-                    if (subtotal > 0 && tip > 0 && !customPctInput) {
+                    if (tipBase > 0 && tip > 0 && !customPctInput) {
                       setCustomPctInput(
-                        String(Math.round((tip / subtotal) * 1000) / 10)
+                        String(Math.round((tip / tipBase) * 1000) / 10)
                       );
                     }
                   }}
@@ -1595,6 +1636,7 @@ export function CheckoutPage() {
                     setCustomPctMode(false);
                     setCustomPctInput("");
                     setTipInput("");
+                    setTipPct(null);
                   }}
                   className={
                     "flex-1 rounded-lg border px-2 py-1.5 text-sm transition-colors " +
@@ -1625,17 +1667,18 @@ export function CheckoutPage() {
               )}
 
               <CurrencyInput
-                value={tipInput}
+                value={tipPct !== null ? (tip > 0 ? String(tip) : "") : tipInput}
                 onChange={(v) => {
-                  // A manual peso amount overrides the custom-% field.
+                  // A manual peso amount overrides the percentage.
                   setCustomPctMode(false);
                   setCustomPctInput("");
+                  setTipPct(null);
                   setTipInput(v);
                 }}
                 step={10}
                 placeholder={t("checkout.customTip")}
               />
-              {itemsLocked && (
+              {itemsLocked && !splitMode && (
                 <p className="text-xs text-[var(--text-muted)]">{t("checkout.tipLockedAfterPayment")}</p>
               )}
             </fieldset>
@@ -1678,6 +1721,16 @@ export function CheckoutPage() {
                   <p role="status" className="text-xs text-destructive">
                     {t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired")}
                   </p>
+                )}
+                {paymentTip > 0 && (
+                  <div className="flex justify-between text-sm">
+                    <span className="text-[var(--text-muted)]">
+                      {t("checkout.paymentPlusTip", { amount: formatMoney(paymentAmount), tip: formatMoney(paymentTip) })}
+                    </span>
+                    <span className="font-semibold">
+                      {t("checkout.chargeThisPayment")}: {formatMoney(paymentCharge)}
+                    </span>
+                  </div>
                 )}
               </div>
             )}
@@ -1775,7 +1828,7 @@ export function CheckoutPage() {
                   <Label className="mb-0">{t("checkout.bbvaTerminalTitle")}</Label>
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {t("checkout.bbvaTerminalInstructions", { amount: formatMoney(paymentAmount) })}
+                  {t("checkout.bbvaTerminalInstructions", { amount: formatMoney(paymentCharge) })}
                 </p>
                 {splitMode && (
                   <>

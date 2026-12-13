@@ -174,6 +174,7 @@ export function buildSaleTicket(
     lines.push({ text: toPrinterText(t("saleTicket.payments")), bold: true });
     for (const p of payments) {
       lines.push(row(t(`saleTicket.pay.${p.method}`), money(p.amount)));
+      if ((p.tip ?? 0) > 0) lines.push(row(`  ${t("saleTicket.tip")}`, money(p.tip ?? 0)));
       if (p.method === "cash" && p.amountTendered !== undefined) {
         const cur = p.currency ?? "MXN";
         lines.push(row(`  ${t("saleTicket.paid")} ${cur}`, money(p.amountTendered)));

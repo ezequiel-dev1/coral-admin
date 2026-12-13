@@ -400,7 +400,10 @@
     "delete": "Eliminar",
     "confirmDelete": "¿Estás seguro de que deseas eliminar este pedido?",
     "splitPayment": "Pago dividido (efectivo + tarjeta)",
-    "splitPaymentHint": "Recibe varios pagos por monto. Solo se pueden combinar efectivo y tarjeta. La propina queda fija al registrar el primer pago.",
+    "splitPaymentHint": "Recibe varios pagos por monto. Solo se pueden combinar efectivo y tarjeta. Cada pago puede llevar su propia propina, que no reduce el saldo.",
+    "paymentTip": "Propina de este pago",
+    "paymentPlusTip": "{{amount}} + {{tip}} de propina",
+    "chargeThisPayment": "Cobrar",
     "splitOffline": "El pago dividido requiere conexión a internet.",
     "paymentAmount": "Monto de este pago",
     "amountPaidSoFar": "Pagado hasta ahora",
@@ -766,7 +769,8 @@
       "held": "En espera",
       "paid": "Pagada",
       "cancelled": "Cancelada",
-      "sent": "Enviada a cocina"
+      "sent": "Enviada a cocina",
+      "partial": "Pago parcial"
     },
     "dineIn": "Comer aquí",
     "takeout": "Para llevar",
