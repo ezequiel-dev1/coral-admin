@@ -66,7 +66,7 @@ import {
 import { uploadCorteEvidence, uploadTransferEvidence, getObjectUrl } from "../lib/receipts";
 import { tableName } from "../lib/tableName";
 import { printAgent, canUsePrintAgent, toPrinterText, PRINT_COLUMNS, type AgentResult } from "../lib/printAgent";
-import { buildSaleTickets } from "../lib/saleTicket";
+import { buildSaleTicket, buildSaleTickets } from "../lib/saleTicket";
 import {
   amountPaid,
   balanceDue,
@@ -968,39 +968,32 @@ export function CheckoutPage() {
       return;
     }
 
-    const ticketRow = (label: string, value: string) => {
-      const left = toPrinterText(label);
-      const right = toPrinterText(value);
-      return `${left}${" ".repeat(Math.max(1, PRINT_COLUMNS - left.length - right.length))}${right}`;
-    };
-    const itemLines = cart.flatMap((line) => {
-      const amount = toPrinterText(formatMoney(line.unitPrice * line.quantity));
-      const prefix = `${line.quantity} x `;
-      const nameLines = wrapPrintText(toPrinterText(line.name), PRINT_COLUMNS - prefix.length - amount.length - 1);
-      return [
-        `${prefix}${(nameLines.shift() ?? "").padEnd(PRINT_COLUMNS - prefix.length - amount.length)}${amount}`,
-        ...nameLines,
-      ];
-    });
-
+    // Same layout as the paid receipt (see buildSaleTicket "check"). An already part-paid check prints as stored,
+    // with its payments and balance due; otherwise the current cart is printed with no tip.
+    const base: Order = activeCheck ?? {
+      id: "",
+      createdAt: new Date().toISOString(),
+      tableLabel: selectedTable ?? "",
+      server: user?.name || user?.email || "",
+      items: [],
+      subtotal: 0,
+      tax: 0,
+      tip: 0,
+      total: 0,
+      processingFee: 0,
+      netAmount: 0,
+      status: "open",
+      paymentMethod: "cash",
+      notes: "",
+    } as Order;
+    const checkOrder: Order = itemsLocked
+      ? base
+      : { ...base, tableLabel: base.tableLabel || selectedTable || "", items: cart, subtotal, tax, tip: 0, total: checkBase, currency: "MXN" };
+    const checkJob = buildSaleTicket(checkOrder, t, { cashier: user?.name || user?.email || "", exchangeRate: rate?.rate }, "check");
     setPrintingCheck(true);
     setReceiptMsg(null);
     try {
-      const result = await printAgent.print({
-        printer: "register",
-        logo: true,
-        lines: [
-          { text: "CUENTA", align: "center", bold: true, size: 2 },
-          { text: toPrinterText(selectedTable ? tableName(t, selectedTable) : "Cuenta"), align: "center" },
-          "",
-          "-".repeat(PRINT_COLUMNS),
-          ...itemLines,
-          "-".repeat(PRINT_COLUMNS),
-          { text: ticketRow(t("checkout.total"), formatMoney(orderTotal)), bold: true, size: 2 },
-        ],
-        feed: 4,
-        cut: true,
-      });
+      const result = await printAgent.print(checkJob);
       if (!result.ok) {
         throw new Error(printerErrorText(result));
       }

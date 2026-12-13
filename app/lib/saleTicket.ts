@@ -66,6 +66,16 @@ export type SaleTicketOptions = {
   /** Marks the ticket "REIMPRESION" (always Spanish) at the top. */
   reprint?: boolean;
 };
+/** Suggested tip percentages printed on the check (before payment). */
+export const CHECK_TIP_PERCENTS = [10, 15, 20] as const;
+/**
+ * Suggested tip amounts for the check: a percentage of the subtotal after discount
+ * (fees, taxes and tips already added are not tipped on).
+ */
+export function suggestedTips(order: Pick<Order, "subtotal" | "discount">): { pct: number; tip: number }[] {
+  const base = Math.max(round2(order.subtotal - (order.discount ?? 0)), 0);
+  return CHECK_TIP_PERCENTS.map((pct) => ({ pct, tip: round2((base * pct) / 100) }));
+}
 
 /**
  * One printed sale ticket. `copy` adds a banner so the restaurant's record
@@ -75,8 +85,10 @@ export function buildSaleTicket(
   order: Order,
   t: T,
   opts: SaleTicketOptions,
-  copy: "customer" | "restaurant",
+  copy: "customer" | "restaurant" | "check",
 ): PrintJob {
+  // The check ("cuenta") is printed before payment: same layout, no payment details, plus suggested tips.
+  const isCheck = copy === "check";
   const now = opts.now ?? new Date();
   const currency = order.currency ?? "MXN";
   const rate = order.exchangeRate ?? opts.exchangeRate;
@@ -101,7 +113,7 @@ export function buildSaleTicket(
   if (!SALE_TICKET_LOGO) lines.push({ text: RESTAURANT.name, align: "center", bold: true, size: 2 });
   for (const a of RESTAURANT.addressLines) lines.push({ text: toPrinterText(a), align: "center" });
   lines.push("");
-  lines.push(field(t("saleTicket.sale"), order.saleCode ?? order.id, true));
+  if (!isCheck || order.saleCode) lines.push(field(t("saleTicket.sale"), order.saleCode ?? order.id, true));
   lines.push(field(t("saleTicket.cashier"), order.cashier || opts.cashier || "-"));
   lines.push(field(t("saleTicket.server"), order.server || "-"));
   if (order.serviceType === "takeout") {
@@ -111,20 +123,25 @@ export function buildSaleTicket(
   }
   lines.push(field(t("saleTicket.statusLabel"), t(`saleTicket.state.${order.status}`)));
   lines.push(field(t("saleTicket.date"), formatDate(order.paidAt ? new Date(order.paidAt) : now)));
-  lines.push(field(t("saleTicket.copy"), order.ticketPrintCount && order.ticketPrintCount > 1 ? String(order.ticketPrintCount - 1) : t("saleTicket.original")));
+  if (!isCheck) {
+    lines.push(field(t("saleTicket.copy"), order.ticketPrintCount && order.ticketPrintCount > 1 ? String(order.ticketPrintCount - 1) : t("saleTicket.original")));
+  }
   lines.push(
     row(
       `${`${t("saleTicket.currency")}:`.padEnd(10)}${currency}`,
       rate ? `${t("saleTicket.exchangeRate")} ${money(rate)}` : "",
     ),
   );
-  lines.push(
-    field(
-      t("saleTicket.payment"),
-      t(isSplit ? "saleTicket.pay.split" : `saleTicket.pay.${order.paymentMethod}`).toUpperCase(),
-      true,
-    ),
-  );
+  // A check has no payment method yet (unless part of it was already paid).
+  if (!isCheck || isSplit) {
+    lines.push(
+      field(
+        t("saleTicket.payment"),
+        t(isSplit ? "saleTicket.pay.split" : `saleTicket.pay.${order.paymentMethod}`).toUpperCase(),
+        true,
+      ),
+    );
+  }
 
   // ---- items --------------------------------------------------------------
   lines.push(DASHES);
@@ -183,7 +200,7 @@ export function buildSaleTicket(
     }
     lines.push(row(t("saleTicket.paid"), money(amountPaid(order)), true));
     if (balanceDue(order) > 0) lines.push(row(t("saleTicket.balanceDue"), money(balanceDue(order)), true));
-  } else if (order.paymentMethod === "cash") {
+  } else if (!isCheck && order.paymentMethod === "cash") {
     const total = convert(order.total);
     const paid = order.amountTendered ?? total;
     const change = order.change ?? round2(Math.max(paid - total, 0));
@@ -192,6 +209,22 @@ export function buildSaleTicket(
     lines.push(row(t("saleTicket.change"), money(change), true));
   }
 
+  // ---- suggested tips (check only) -----------------------------------------
+  if (isCheck) {
+    lines.push("");
+    lines.push(DASHES);
+    // Always bilingual: the check goes to the guest regardless of the staff's UI language.
+    lines.push({ text: "PROPINA SUGERIDA / SUGGESTED TIP", align: "center", bold: true });
+    lines.push({ text: "(Solo sugerencia / Suggestion only)", align: "center" });
+    lines.push("");
+    for (const { pct, tip } of suggestedTips(order)) {
+      lines.push(row(`${pct}%  ${money(convert(tip))}`, `Total ${money(convert(round2(order.total + tip)))}`));
+    }
+    lines.push("");
+    lines.push({ text: toPrinterText("Esperamos que haya pasado un"), align: "center" });
+    lines.push({ text: toPrinterText("excelente momento en Coral."), align: "center" });
+    lines.push({ text: "We hope you had a great time at Coral.", align: "center" });
+  }
   // ---- footer ---------------------------------------------------------------
   lines.push("");
   lines.push(DASHES);
@@ -206,7 +239,9 @@ export function buildSaleTicket(
   lines.push("");
   lines.push(EQUALS);
   lines.push({
-    text: toPrinterText(t(copy === "customer" ? "saleTicket.customerCopy" : "saleTicket.restaurantCopy").toUpperCase()),
+    text: isCheck
+      ? "CUENTA / CHECK"
+      : toPrinterText(t(copy === "customer" ? "saleTicket.customerCopy" : "saleTicket.restaurantCopy").toUpperCase()),
     align: "center",
     bold: true,
     size: 2,
