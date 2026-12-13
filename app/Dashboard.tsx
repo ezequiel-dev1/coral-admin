@@ -5,6 +5,7 @@ import { fetchOrders, getUberEatsEnabled, setUberEatsEnabled, type Order } from 
 import { useAuth } from "./auth/AuthProvider";
 import { useTranslation } from "./i18n/LanguageProvider";
 import { ThemeToggle } from "./ThemeToggle";
+import { startScreensaver } from "./Screensaver";
 import { UBER_FEATURES_ENABLED } from "./lib/features";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MenuItemsPage } from "./pages/MenuItemsPage";
@@ -41,6 +42,7 @@ import {
   Briefcase,
   Soup,
   Fingerprint,
+  MonitorPause,
 } from "lucide-react";
 
 const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
@@ -346,6 +348,9 @@ export function Dashboard() {
             <span>{dateStr}</span>
           </div>
           <div className="top-actions">
+            <button type="button" className="theme-toggle" onClick={startScreensaver} title={t("theme.screensaver")} aria-label={t("theme.screensaver")}>
+              <MonitorPause size={18} />
+            </button>
             <ThemeToggle />
             <select className="lang-select" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language">
               <option value="en-US">🇺🇸 {t("lang.english")}</option>
