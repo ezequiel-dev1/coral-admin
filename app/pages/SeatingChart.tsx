@@ -8,7 +8,7 @@ import { tableName } from "../lib/tableName";
  * on top, WINDOW / DINING ROOM side labels, a fixture strip on the bottom).
  *
  * Selectable spots (each holds its own open check):
- *   - "T1"  — one 4-seat table
+ *   - "T1".."T4" — four 4-seat tables
  *   - "BAR" — the 3-seat bar
  *
  * Reference only (no interaction): the top BAR strip, the side labels, the
@@ -20,6 +20,9 @@ import { tableName } from "../lib/tableName";
 
 export const SEATING_SPOTS = [
   { id: "T1", label: "T1", seats: 4 },
+  { id: "T2", label: "T2", seats: 4 },
+  { id: "T3", label: "T3", seats: 4 },
+  { id: "T4", label: "T4", seats: 4 },
   { id: "BAR", label: "Bar", seats: 3 },
 ] as const;
 
@@ -46,13 +49,12 @@ export function SeatingChart({
   // All boxes (table, bar, restroom) share this square size.
   const BOX = 96; // table + restroom square size
   const BAR_W = 72; // Bar is a vertical rectangle: narrower...
-  const BAR_H = 180; // ...and taller than the square boxes
 
   const spot = (id: string, seats: number) => {
     const label = labelFor(id);
     const isSelected = selected === id;
     const isOccupied = occupied(id);
-    const isT1 = id === "T1";
+    const isBar = id === "BAR";
     return (
       <button
         type="button"
@@ -61,16 +63,17 @@ export function SeatingChart({
           isSelected ? "selected" : ""
         }`}
         style={{
-          gridArea: isT1 ? "t1" : "barspot",
+          gridArea: isBar ? "barspot" : id.toLowerCase(),
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          width: isT1 ? BOX : BAR_W,
-          height: isT1 ? BOX : BAR_H,
+          width: isBar ? BAR_W : BOX,
+          // The Bar spans both table rows; tables are square.
+          height: isBar ? "100%" : BOX,
           alignSelf: "start",
-          // T1 floats left, the Bar floats right.
-          justifySelf: isT1 ? "start" : "end",
+          // Tables float left, the Bar floats right.
+          justifySelf: isBar ? "end" : "start",
         }}
         aria-pressed={isSelected}
         aria-label={`${label}, ${seats} ${seatsLabel}${
@@ -90,10 +93,11 @@ export function SeatingChart({
       className="floor-plan"
       style={{
         gridTemplateColumns: "repeat(4, 1fr)",
-        gridTemplateRows: `41px ${BAR_H}px 1fr ${BOX}px`,
+        gridTemplateRows: `41px ${BOX}px ${BOX}px 1fr ${BOX}px`,
         gridTemplateAreas:
           '"entrance entrance entrance entrance" ' +
-          '"t1 free free barspot" ' +
+          '"t1 t2 free barspot" ' +
+          '"t3 t4 free barspot" ' +
           '"free2 free2 free2 free2" ' +
           '"bottom bottom bottom bottom"',
       }}
@@ -109,6 +113,9 @@ export function SeatingChart({
 
       {/* Selectable spots */}
       {spot("T1", 4)}
+      {spot("T2", 4)}
+      {spot("T3", 4)}
+      {spot("T4", 4)}
       {spot("BAR", 3)}
 
       {/* Bottom row: MAIN BAR fills all remaining width, Restroom is a fixed
