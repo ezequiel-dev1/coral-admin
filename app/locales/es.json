@@ -829,6 +829,7 @@
     "save": "Guardar orden",
     "saved": "Orden guardada.",
     "sendToKitchen": "Enviar a cocina",
+    "skipPrinting": "No imprimir tickets",
     "sentToKitchen": "Orden enviada a cocina.",
     "kitchenConfirmTitle": "Confirmar orden",
     "kitchenConfirmBody": "Revisa los artículos por asiento antes de enviar esta orden a cocina.",

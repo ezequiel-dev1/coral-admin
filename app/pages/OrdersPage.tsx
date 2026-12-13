@@ -1037,9 +1037,18 @@ function OrderEditor({
   const [showKitchenConfirm, setShowKitchenConfirm] = useState(false);
   const [showReprint, setShowReprint] = useState(false);
   const [reprintCustomerCopy, setReprintCustomerCopy] = useState(false);
+  // "Don't print tickets": for devices that cannot reach the print bridge. Remembered on this device.
+  const [skipPrinting, setSkipPrinting] = useState(() => typeof window !== "undefined" && window.localStorage.getItem("orders.skipPrinting") === "1");
+  const toggleSkipPrinting = (on: boolean) => {
+    setSkipPrinting(on);
+    window.localStorage.setItem("orders.skipPrinting", on ? "1" : "0");
+  };
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [lastSavedOrder, setLastSavedOrder] = useState<Order>(initial);
   const { user: currentUser } = useAuth();
+  // Only Overlord users see the checkbox, and the stored choice only applies to them.
+  const isOverlord = currentUser?.groups?.includes("Overlord") ?? false;
+  const skipTickets = isOverlord && skipPrinting;
 
   const readOnly = draft.status === "paid" || draft.status === "cancelled";
   const serviceType: ServiceType = draft.serviceType ?? "dine-in";
@@ -1227,8 +1236,8 @@ function OrderEditor({
       // Platform orders never go through checkout: once the ticket is sent they stay in the Platform tab as "sent".
       const saved = await persist(serviceType === "platform" ? { status: "sent" } : undefined);
       if (!saved) return;
-      // The print agent only exists on the tablet; elsewhere just save.
-      if (canUsePrintAgent()) {
+      // The print agent only exists on the tablet; elsewhere (or when printing is turned off) just save.
+      if (canUsePrintAgent() && !skipTickets) {
         const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
         const printedOrder = await claimOrderTicketPrint(saved.id);
         const jobs = buildKitchenTickets(
@@ -1745,6 +1754,18 @@ function OrderEditor({
             </div>
           ) : (
             <div className="grid grid-cols-2 gap-2">
+              {isOverlord && (
+                <label className="col-span-2 flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={skipPrinting}
+                    disabled={busy}
+                    onChange={(e) => toggleSkipPrinting(e.target.checked)}
+                  />
+                  {t("orders.skipPrinting")}
+                </label>
+              )}
               <Button onClick={handleSendToKitchen} disabled={busy} className="col-span-2">
                 {busy ? <Loader2 className="animate-spin" size={14} /> : <Send size={14} />} {t("orders.sendToKitchen")}
               </Button>

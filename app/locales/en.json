@@ -829,6 +829,7 @@
     "save": "Save order",
     "saved": "Order saved.",
     "sendToKitchen": "Send To Kitchen",
+    "skipPrinting": "Don't print tickets",
     "sentToKitchen": "Order sent to kitchen.",
     "kitchenConfirmTitle": "Confirm order",
     "kitchenConfirmBody": "Review the items by seat before sending this order to the kitchen.",
