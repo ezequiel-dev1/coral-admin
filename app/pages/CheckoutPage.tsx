@@ -1514,7 +1514,7 @@ export function CheckoutPage() {
                   title={canUsePrintAgent() ? undefined : t("checkout.printTabletOnly")}
                 >
                   <Printer data-icon="inline-start" />
-                  {printingCheck ? t("checkout.printingBankInfo") : "Print check"}
+                  {printingCheck ? t("checkout.printingBankInfo") : t("checkout.printCheck")}
                 </Button>
                 <Button className="flex-1" onClick={() => setShowCheckout(true)}>
                   {t("checkout.checkout")}

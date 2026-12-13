@@ -151,6 +151,7 @@
   },
   "kitchenTicket": {
     "title": "Kitchen",
+    "additionsTitle": "Additions",
     "restaurantTitle": "Restaurant",
     "deliveryTitle": "Delivery",
     "platform": "Platform",
@@ -349,6 +350,7 @@
     "printBankInfo": "Print bank details",
     "printingBankInfo": "Printing...",
     "printBankInfoSent": "Sent to the printer",
+    "printCheck": "Print check",
     "printTabletOnly": "Printing only works from Chrome on the tablet.",
     "pasteProof": "Paste transfer receipt",
     "replaceProof": "Replace transfer receipt",
@@ -829,6 +831,7 @@
     "total": "Total",
     "save": "Save order",
     "saved": "Order saved.",
+    "printAdditions": "Save and print added items",
     "sendToKitchen": "Send To Kitchen",
     "skipPrinting": "Don't print tickets",
     "sentToKitchen": "Order sent to kitchen.",
