@@ -141,6 +141,7 @@ const choiceClass = (selected: boolean) =>
     ? "!border-[#3D4F9B] !bg-[#3D4F9B] !text-white ring-2 ring-[#3D4F9B]/30 hover:!bg-[#3D4F9B]"
     : "!border-[var(--outline-border)] !bg-[var(--surface)] !text-[var(--ink)] hover:!bg-[var(--surface-3)]";
 
+const ORDERS_REFRESH_MS = 30_000;
 export function OrdersPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
@@ -200,6 +201,21 @@ export function OrdersPage() {
   useEffect(() => {
     load();
   }, [load]);
+  // Auto-refresh every 30s (same cadence as the Overview page). Paused while an order is open in the
+  // editor or the tab is hidden; refreshes right away when the tab becomes visible again.
+  const editorOpen = editing !== null;
+  useEffect(() => {
+    if (editorOpen) return;
+    const tick = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    const id = setInterval(tick, ORDERS_REFRESH_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [load, editorOpen]);
 
   useEffect(() => {
     if (!UBER_FEATURES_ENABLED) return;
