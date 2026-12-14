@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CalendarDays, CreditCard, Download, ReceiptText, TrendingUp } from "lucide-react";
+import { CreditCard, Download, ReceiptText, TrendingUp } from "lucide-react";
 import { fetchOrders, type Order } from "../lib/dynamodb";
 import { paymentCharge, paymentsOf } from "../lib/orderPayments";
 import { useTranslation } from "../i18n/LanguageProvider";
-
-type Period = "today" | "week" | "month";
+import { ReportRangePicker, dayLabel, defaultRange, rangeBounds, rangeDays, rangeFileLabel } from "./ReportRangePicker";
 
 const money = (value: number) => value.toLocaleString("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 0, maximumFractionDigits: 0 });
 
@@ -22,28 +21,9 @@ function csvCell(value: string | number | undefined): string {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
-function startOfToday() {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function startFor(period: Period) {
-  const date = startOfToday();
-  if (period === "week") date.setDate(date.getDate() - 6);
-  if (period === "month") date.setDate(1);
-  return date;
-}
-
-function dayLabel(date: Date, period: Period) {
-  return period === "month"
-    ? date.toLocaleDateString("es-MX", { day: "numeric" })
-    : date.toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "");
-}
-
 export function SalesReportPage() {
   const { t } = useTranslation();
-  const [period, setPeriod] = useState<Period>("month");
+  const [range, setRange] = useState(defaultRange);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -66,8 +46,8 @@ export function SalesReportPage() {
   }, []);
 
   const report = useMemo(() => {
-    const start = startFor(period);
-    const sales = orders.filter((order) => isRecordedSale(order) && dateOf(order) >= start);
+    const { start, end } = rangeBounds(range);
+    const sales = orders.filter((order) => isRecordedSale(order) && dateOf(order) >= start && dateOf(order) < end);
     const gross = sales.reduce((sum, order) => sum + (order.total ?? 0), 0);
     const tips = sales.reduce((sum, order) => sum + (order.tip ?? 0), 0);
     const payment = sales.reduce<Record<string, number>>((result, order) => {
@@ -82,15 +62,7 @@ export function SalesReportPage() {
       current.sales += item.quantity * item.unitPrice;
       items.set(item.name, current);
     }));
-    const days: Array<{ date: Date; amount: number }> = [];
-    const cursor = new Date(start);
-    const end = startOfToday();
-    while (cursor <= end) {
-      const dayStart = new Date(cursor);
-      const next = new Date(cursor); next.setDate(next.getDate() + 1);
-      days.push({ date: dayStart, amount: sales.filter((order) => dateOf(order) >= dayStart && dateOf(order) < next).reduce((sum, order) => sum + order.total, 0) });
-      cursor.setDate(cursor.getDate() + 1);
-    }
+    const days = rangeDays(range).map(({ date, next }) => ({ date, amount: sales.filter((order) => dateOf(order) >= date && dateOf(order) < next).reduce((sum, order) => sum + order.total, 0) }));
     return {
       sales, gross, tips, payment,
       average: sales.length ? gross / sales.length : 0,
@@ -98,11 +70,7 @@ export function SalesReportPage() {
       maxDay: Math.max(...days.map((day) => day.amount), 1),
       items: [...items.entries()].map(([name, stats]) => ({ name, ...stats })).sort((a, b) => b.sales - a.sales).slice(0, 5),
     };
-  }, [orders, period]);
-
-  const periods: Array<{ key: Period; label: string }> = [
-    { key: "today", label: t("reports.today") }, { key: "week", label: t("reports.last7Days") }, { key: "month", label: t("reports.thisMonth") },
-  ];
+  }, [orders, range]);
 
   function exportOrders() {
     const headers = ["Date", "Order ID", "Server", "Table", "Service", "Payment method", "Subtotal", "Discount", "Fee", "Tax", "Tip", "Total", "Items"];
@@ -117,7 +85,7 @@ export function SalesReportPage() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `sales-orders-${period}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `sales-orders-${rangeFileLabel(range)}-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -127,10 +95,7 @@ export function SalesReportPage() {
       <div><p className="eyebrow">{t("reports.eyebrow")}</p><h1>{t("reports.salesTitle")}</h1><p className="page-subtitle">{t("reports.salesSubtitle")}</p></div>
       <div className="sales-report-actions">
         <button className="report-export" onClick={exportOrders} disabled={loading || report.sales.length === 0}><Download size={15} />{t("reports.exportOrders")}</button>
-        <div className="report-period" role="group" aria-label={t("reports.period")}>
-          <CalendarDays size={16} aria-hidden="true" />
-          {periods.map((item) => <button key={item.key} onClick={() => setPeriod(item.key)} className={period === item.key ? "active" : ""}>{item.label}</button>)}
-        </div>
+        <ReportRangePicker value={range} onChange={setRange} />
       </div>
     </header>
 
@@ -145,7 +110,7 @@ export function SalesReportPage() {
         <article className="report-card sales-chart-card">
           <div className="card-head"><div><h2>{t("reports.dailySales")}</h2><p>{t("reports.dailySalesHint")}</p></div><strong>{money(report.gross)}</strong></div>
           {loading ? <p className="report-message">{t("reports.loading")}</p> : <div className="sales-bars" aria-label={t("reports.dailySales")}>
-            {report.days.map((day) => <div className="sales-bar-column" key={day.date.toISOString()} title={`${day.date.toLocaleDateString("es-MX")}: ${money(day.amount)}`}><span>{day.amount ? money(day.amount) : ""}</span><i style={{ height: `${Math.max(day.amount ? 5 : 1, (day.amount / report.maxDay) * 100)}%` }} /><small>{dayLabel(day.date, period)}</small></div>)}
+            {report.days.map((day) => <div className="sales-bar-column" key={day.date.toISOString()} title={`${day.date.toLocaleDateString("es-MX")}: ${money(day.amount)}`}><span>{day.amount ? money(day.amount) : ""}</span><i style={{ height: `${Math.max(day.amount ? 5 : 1, (day.amount / report.maxDay) * 100)}%` }} /><small>{dayLabel(day.date, range, report.days.length)}</small></div>)}
           </div>}
         </article>
         <article className="report-card payment-card"><div className="card-head"><div><h2>{t("reports.paymentMix")}</h2><p>{t("reports.paymentMixHint")}</p></div></div>
