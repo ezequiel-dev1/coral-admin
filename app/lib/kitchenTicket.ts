@@ -162,6 +162,26 @@ export function buildKitchenTicket(
   return { printer: "kitchen", lines, feed: 4, cut: true };
 }
 
+/** Lines (or extra quantity on existing lines) in `next` that were not in `previous`. */
+export function addedLines(previous: OrderLineItem[], next: OrderLineItem[]): OrderLineItem[] {
+  const before = new Map(previous.map((line) => [line.lineId, line.quantity]));
+  return next.flatMap((line) => {
+    const extra = line.quantity - (line.lineId ? before.get(line.lineId) ?? 0 : 0);
+    return extra > 0 ? [{ ...line, quantity: extra }] : [];
+  });
+}
+
+/** Kitchen ticket listing only the added items. */
+export function buildAdditionsTicket(
+  order: Order,
+  items: OrderLineItem[],
+  menuItemOf: (menuItemId: string) => KitchenMenuItem | undefined,
+  t: T,
+  tableText: string,
+): PrintJob {
+  return buildKitchenTicket({ ...order, items }, menuItemOf, t, tableText, new Date(), false, "kitchenTicket.additionsTitle");
+}
+
 /** Platform orders print one identical ticket per station; only the title differs. */
 export const PLATFORM_TICKET_TITLE_KEYS = ["kitchenTicket.title", "kitchenTicket.restaurantTitle", "kitchenTicket.deliveryTitle"] as const;
 

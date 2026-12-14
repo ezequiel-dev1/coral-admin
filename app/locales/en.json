@@ -831,6 +831,7 @@
     "total": "Total",
     "save": "Save order",
     "saved": "Order saved.",
+    "printLatestAdditions": "Print latest additions",
     "printAdditions": "Save and print added items",
     "sendToKitchen": "Send To Kitchen",
     "selectedItems": "{{n}} items selected",

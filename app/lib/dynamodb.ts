@@ -654,6 +654,8 @@ export type Order = {
   transferEvidenceKey?: string;
   /** Number of print batches issued for this order. Incremented before each ticket is sent to a printer. */
   ticketPrintCount?: number;
+  /** Items added by the most recent save of an order already sent to the kitchen; reprinted from the order card. */
+  lastAdditions?: { items: OrderLineItem[]; at: string };
   mergedInto?: string;
   mergedFrom?: string[];
   splitFrom?: string;

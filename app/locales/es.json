@@ -831,6 +831,7 @@
     "total": "Total",
     "save": "Guardar orden",
     "saved": "Orden guardada.",
+    "printLatestAdditions": "Imprimir últimas adiciones",
     "printAdditions": "Guardar e imprimir artículos agregados",
     "sendToKitchen": "Enviar a cocina",
     "selectedItems": "{{n}} artículos seleccionados",

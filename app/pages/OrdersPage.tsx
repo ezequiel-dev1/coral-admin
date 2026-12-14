@@ -83,7 +83,7 @@ import { MenuItemThumb } from "./MenuItemThumb";
 import { tableName } from "../lib/tableName";
 import { authedFetch } from "../lib/apiFetch";
 import { printAgent, canUsePrintAgent } from "../lib/printAgent";
-import { buildKitchenTicket, buildKitchenTickets } from "../lib/kitchenTicket";
+import { addedLines, buildAdditionsTicket, buildKitchenTickets } from "../lib/kitchenTicket";
 import { buildSaleTicket } from "../lib/saleTicket";
 import { paymentsOf } from "../lib/orderPayments";
 import { fetchOrderAudit, recordOrderAudit, type AuditEvent } from "../lib/audit";
@@ -388,6 +388,27 @@ export function OrdersPage() {
     }
   }
 
+  async function printSelectedAdditions() {
+    const additions = selectedOrder?.lastAdditions;
+    if (!selectedOrder || !additions?.items.length) return;
+    if (!canUsePrintAgent()) {
+      setError(t("orders.reprintNoPrinter"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
+      const result = await printAgent.print(
+        buildAdditionsTicket(selectedOrder, additions.items, (id) => menuItemById.get(id), t, selectedOrder.serviceType === "takeout" ? t("orders.takeout") : tableName(t, selectedOrder.tableLabel)),
+      );
+      if (!result.ok) setError(result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"));
+    } catch (err) {
+      console.error("Additions ticket print failed:", err);
+      setError(t("orders.actionError"));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function confirmSelectedSaleReprint() {
     if (!selectedOrder) return;
     setShowReprint(false);
@@ -581,6 +602,7 @@ export function OrdersPage() {
                         t={t}
                         busy={busy}
                         onReprint={reprintSelectedOrder}
+                        onPrintAdditions={printSelectedAdditions}
                         canEdit={canEditSelectedOrder}
                         onEdit={() => selectedOrder && startItemEdit(selectedOrder)}
                         canSplit={canSplitSelectedOrder}
@@ -609,6 +631,7 @@ export function OrdersPage() {
           t={t}
           busy={busy}
           onReprint={reprintSelectedOrder}
+                        onPrintAdditions={printSelectedAdditions}
           canEdit={canEditSelectedOrder}
           onEdit={() => selectedOrder && startItemEdit(selectedOrder)}
           canSplit={canSplitSelectedOrder}
@@ -846,6 +869,7 @@ function OrderDetailsPanel({
   t,
   busy,
   onReprint,
+  onPrintAdditions,
   canEdit = false,
   onEdit,
   canSplit = false,
@@ -860,6 +884,7 @@ function OrderDetailsPanel({
   t: T;
   busy: boolean;
   onReprint: () => void;
+  onPrintAdditions?: () => void;
   canEdit?: boolean;
   onEdit?: () => void;
   canSplit?: boolean;
@@ -930,6 +955,11 @@ function OrderDetailsPanel({
           <XCircle size={14} /> {t("orders.cancelOrder")}
         </Button>
       )}
+      {onPrintAdditions && order.lastAdditions?.items.length && order.status !== "paid" && order.status !== "cancelled" ? (
+        <Button variant="outline" onClick={onPrintAdditions} disabled={busy} className="w-full">
+          <Printer size={14} /> {t("orders.printLatestAdditions")}
+        </Button>
+      ) : null}
       <Button onClick={onReprint} disabled={busy} className="order-details-print w-full" aria-label={order.status === "paid" ? t("orders.reprint") : t("orders.reprintKitchenTicketCopy")}>
         {busy ? <Loader2 className="animate-spin" size={14} /> : <Printer size={14} />}
         <span>{order.status === "paid" ? t("orders.reprint") : t("orders.reprintKitchenTicketCopy")}</span>
@@ -1197,7 +1227,13 @@ function OrderEditor({
       setMessage({ kind: "error", text: problem });
       return null;
     }
-    const toSave = withTotals({ ...draft, ...patch });
+    // Only an order already sent to the kitchen has "additions"; remember them so the card can reprint.
+    const added = persisted && (lastSavedOrder.ticketPrintCount ?? 0) > 0 ? addedLines(lastSavedOrder.items, draft.items) : [];
+    const toSave = withTotals({
+      ...draft,
+      ...(added.length ? { lastAdditions: { items: added, at: new Date().toISOString() } } : {}),
+      ...patch,
+    });
     const stored = await saveOrder(toSave); // carries the sale code assigned on first save
     const voided = (stored.voidedItems ?? []).filter(
       (line) => !(lastSavedOrder.voidedItems ?? []).some((previous) => previous.lineId === line.lineId),
@@ -1239,50 +1275,36 @@ function OrderEditor({
     }
   }
 
+
+  // Items added since the last save (new lines, or extra quantity on an existing line).
+  const addedItems = useMemo(() => addedLines(lastSavedOrder.items, draft.items), [draft.items, lastSavedOrder.items]);
+  const alreadySent = persisted && (lastSavedOrder.ticketPrintCount ?? 0) > 0;
+  // Prints the additions ticket for an order that was just saved. Returns false (with a message) on failure.
+  async function printAdditionsTicket(saved: Order, added: OrderLineItem[]): Promise<boolean> {
+    if (skipTickets) return true;
+    if (!canUsePrintAgent()) {
+      setMessage({ kind: "error", text: t("orders.reprintNoPrinter") });
+      return false;
+    }
+    const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
+    const result = await printAgent.print(
+      buildAdditionsTicket(saved, added, (id) => menuItemById.get(id), t, saved.serviceType === "takeout" ? t("orders.takeout") : tableName(t, saved.tableLabel)),
+    );
+    if (!result.ok) {
+      setMessage({ kind: "error", text: result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed") });
+      return false;
+    }
+    return true;
+  }
+  // Items-only edit: save, and when items were added to an order already sent, print just those.
   const handleSaveItemChanges = () =>
     run(async () => {
-      const saved = await persist();
-      if (saved) onClose();
-    }, t("orders.saved"));
-
-  // Items added since the last save (new lines, or extra quantity on an existing line), for the kitchen additions ticket.
-  const addedItems = useMemo(() => {
-    const previous = new Map(lastSavedOrder.items.map((line) => [line.lineId, line.quantity]));
-    return draft.items.flatMap((line) => {
-      const extra = line.quantity - (line.lineId ? previous.get(line.lineId) ?? 0 : 0);
-      return extra > 0 ? [{ ...line, quantity: extra }] : [];
-    });
-  }, [draft.items, lastSavedOrder.items]);
-  // Edited order: save, then print only the added items as a kitchen ticket.
-  const handleSaveAndPrintAdditions = () =>
-    run(async () => {
-      const added = addedItems;
+      const added = alreadySent ? addedItems : [];
       const saved = await persist();
       if (!saved) return;
-      if (!canUsePrintAgent() || skipTickets) {
-        setMessage({ kind: "error", text: t("orders.reprintNoPrinter") });
-        return;
-      }
-      const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
-      const job = buildKitchenTicket(
-        { ...saved, items: added },
-        (id) => menuItemById.get(id),
-        t,
-        saved.serviceType === "takeout" ? t("orders.takeout") : tableName(t, saved.tableLabel),
-        new Date(),
-        false,
-        "kitchenTicket.additionsTitle",
-      );
-      const result = await printAgent.print(job);
-      if (!result.ok) {
-        setMessage({
-          kind: "error",
-          text: result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"),
-        });
-        return;
-      }
+      if (added.length && !(await printAdditionsTicket(saved, added))) return;
       onClose();
-    });
+    }, t("orders.saved"));
   // "Send To Kitchen": validate first, then have the waiter confirm the items by seat.
   function handleSendToKitchen() {
     const problem = validate();
@@ -1297,8 +1319,14 @@ function OrderEditor({
     setShowKitchenConfirm(false);
     return run(async () => {
       // Platform orders never go through checkout: once the ticket is sent they stay in the Platform tab as "sent".
+      const added = alreadySent ? addedItems : [];
       const saved = await persist(serviceType === "platform" ? { status: "sent" } : undefined);
       if (!saved) return;
+      // Order already sent earlier: the kitchen only needs the new items.
+      if (added.length) {
+        if (await printAdditionsTicket(saved, added)) onClose();
+        return;
+      }
       // The print agent only exists on the tablet; elsewhere (or when printing is turned off) just save.
       if (canUsePrintAgent() && !skipTickets) {
         const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
@@ -1820,9 +1848,6 @@ function OrderEditor({
             <div className="grid gap-2">
               <Button onClick={handleSaveItemChanges} disabled={busy || !dirty}>
                 {busy ? <Loader2 className="animate-spin" size={14} /> : <Pencil size={14} />} {t("orders.save")}
-              </Button>
-              <Button variant="outline" onClick={handleSaveAndPrintAdditions} disabled={busy || addedItems.length === 0}>
-                <Printer size={14} /> {t("orders.printAdditions")}
               </Button>
             </div>
           ) : readOnly ? (
