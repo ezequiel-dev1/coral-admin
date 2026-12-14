@@ -14,6 +14,7 @@ import { CheckoutPage } from "./pages/CheckoutPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { SalesReportPage } from "./pages/SalesReportPage";
+import { TipsReportPage } from "./pages/TipsReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
@@ -38,6 +39,7 @@ import {
   PanelLeftOpen,
   Settings,
   BarChart3,
+  Coins,
   ChevronDown,
   Briefcase,
   Soup,
@@ -61,11 +63,13 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Reports", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance Device", "Assets", "Quotes"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance Device", "Assets", "Quotes"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
     const hash = window.location.hash.slice(1).replace(/-/g, " ");
+    // "#reports" was the old address of the Overall Sales page.
+    if (hash.toLowerCase() === "reports") return "Overall Sales";
     const match = validTabs.find((t) => t.toLowerCase() === hash.toLowerCase());
     return match || "Overview";
   }
@@ -214,8 +218,9 @@ export function Dashboard() {
     { key: "Overview", label: t("nav.overview"), icon: LayoutDashboard, public: false },
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
-    { key: "Reports", group: "Management", administrator: true, label: t("nav.reports"), icon: BarChart3, public: false },
-    // Items with a group are nested under that group in the sidebar ("Menu" or "Management").
+    { key: "Tips", group: "Reports", administrator: true, label: t("nav.tips"), icon: Coins, public: false },
+    { key: "Overall Sales", group: "Reports", administrator: true, label: t("nav.overallSales"), icon: BarChart3, public: false },
+    // Items with a group are nested under that group in the sidebar ("Menu", "Reports" or "Management").
     { key: "Menu Items", group: "Menu", administrator: true, manager: true, label: t("nav.menuItems"), icon: Soup, public: false },
     { key: "Menu Ingredients", group: "Menu", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
     { key: "Recipes", group: "Menu", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
@@ -240,6 +245,7 @@ export function Dashboard() {
   const byLabel = (x: { label: string }, y: { label: string }) => x.label.localeCompare(y.label, lang);
   const groupMeta: Record<string, { label: string; icon: typeof UtensilsCrossed }> = {
     Menu: { label: t("nav.menu"), icon: UtensilsCrossed },
+    Reports: { label: t("nav.reports"), icon: BarChart3 },
     Management: { label: t("nav.management"), icon: Briefcase },
   };
   const sidebarEntries: SidebarEntry[] = [];
@@ -254,9 +260,11 @@ export function Dashboard() {
     else sidebarEntries.push({ kind: "group", key: group, ...groupMeta[group], children: [item] });
   }
   for (const entry of sidebarEntries) if (entry.kind === "group") entry.children.sort(byLabel);
-  // Top-level entries keep their defined order, except Management, which always goes last.
-  const managementAt = sidebarEntries.findIndex((e) => e.kind === "group" && e.key === "Management");
-  if (managementAt >= 0) sidebarEntries.push(...sidebarEntries.splice(managementAt, 1));
+  // Top-level entries keep their defined order, except Management and then Reports, which always go last.
+  for (const last of ["Management", "Reports"]) {
+    const at = sidebarEntries.findIndex((e) => e.kind === "group" && e.key === last);
+    if (at >= 0) sidebarEntries.push(...sidebarEntries.splice(at, 1));
+  }
   // The collapsed (icon-only) sidebar has no room for groups, so it shows every page in the same order as the open one.
   const collapsedItems = sidebarEntries.flatMap((e) => (e.kind === "group" ? e.children : [e.item]));
   return (
@@ -374,7 +382,8 @@ export function Dashboard() {
           {isPrivileged && activeTab === "Overview" && <OverviewPage />}
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
-          {isAdministrator && activeTab === "Reports" && <SalesReportPage />}
+          {isAdministrator && activeTab === "Overall Sales" && <SalesReportPage />}
+          {isAdministrator && activeTab === "Tips" && <TipsReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
