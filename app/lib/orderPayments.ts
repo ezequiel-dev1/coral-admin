@@ -71,7 +71,7 @@ export function validateNewPayment(
   if (payment.amount > balanceDue(order) + BALANCE_TOLERANCE) return { ok: false, reason: "amountExceedsBalance" };
   return { ok: true };
 }
-/** BBVA Terminal charges a flat 2.5% processing fee on card sales. */
+/** Flat 2.5% processing fee on card sales. */
 export const CARD_FEE_RATE = 0.025;
 /** Fee fields for a card payment of `amount` MXN. Rounded per payment; this is the source of truth. */
 export function cardPaymentFees(amount: number): { processingFee: number; netAmount: number } {

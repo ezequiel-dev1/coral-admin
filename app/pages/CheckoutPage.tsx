@@ -472,7 +472,7 @@ export function CheckoutPage() {
   const splitBalanceBase = itemsLocked && activeCheck ? balanceDue(activeCheck) : checkBase;
   const tipBase = splitMode
     ? Math.round(
-        (splitAmountInput ? splitAmountParsed : splitBalanceBase) * (checkBase > 0 ? subtotal / checkBase : 1) * 100
+        (splitAmountInput ? Math.min(splitAmountParsed, splitBalanceBase) : splitBalanceBase) * (checkBase > 0 ? subtotal / checkBase : 1) * 100
       ) / 100
     : subtotal;
   const tip = useMemo(() => {
@@ -489,7 +489,9 @@ export function CheckoutPage() {
   const orderTotal = itemsLocked && activeCheck ? activeCheck.total : splitMode ? checkBase : total;
   const balance = itemsLocked && activeCheck ? balanceDue(activeCheck) : orderTotal;
   // MXN applied to the balance by this payment: the whole balance unless splitting by amount.
-  const paymentAmount = splitMode && splitAmountInput ? splitAmountParsed : balance;
+  // An amount above the balance is allowed: only the balance is applied, the rest covers the tip or is change.
+  const paymentAmount = splitMode && splitAmountInput ? Math.min(splitAmountParsed, balance) : balance;
+  const splitExcess = splitMode && splitAmountInput ? Math.max(Math.round((splitAmountParsed - balance) * 100) / 100, 0) : 0;
   // MXN collected by this payment (amount plus its tip).
   const paymentCharge = Math.round((paymentAmount + paymentTip) * 100) / 100;
   const splitCheck = splitMode
@@ -499,6 +501,8 @@ export function CheckoutPage() {
       )
     : ({ ok: true } as const);
   const splitInvalid = !splitCheck.ok;
+  // Money entered beyond the balance and this payment's tip has to be handed back.
+  const splitChangeDue = Math.max(Math.round((splitExcess - paymentTip) * 100) / 100, 0);
   // Amounts stay in MXN; for USD the customer is shown this payment converted at the current rate.
   const payingUsd = paymentMethod === "cash" && currency === "USD";
   const totalInCurrency = useMemo(
@@ -800,7 +804,7 @@ export function CheckoutPage() {
     setPrintingBank(false);
   }
 
-  /** Close the check after cash, BBVA Terminal, transfer, or other payment. */
+  /** Close the check after cash, card, transfer, or other payment. */
   async function handleSubmitOrder() {
     if (cart.length === 0 || !selectedTable) return;
     if (usdNeedsRate || receivedShort) return;
@@ -814,7 +818,7 @@ export function CheckoutPage() {
       await handleRecordPayment();
       return;
     }
-    // BBVA Terminal payments are confirmed by the cashier and recorded
+    // Card payments are confirmed by the cashier and recorded
     // immediately; no Stripe transaction or webhook is awaited.
     setSubmitting(true);
     try {
@@ -1715,6 +1719,13 @@ export function CheckoutPage() {
                     {t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired")}
                   </p>
                 )}
+                {splitExcess > 0 && (
+                  <p role="status" className="text-xs text-amber-600">
+                    {splitChangeDue > 0
+                      ? t("checkout.amountOverBalanceChange", { balance: formatMoney(balance), change: formatMoney(splitChangeDue) })
+                      : t("checkout.amountOverBalanceTip", { balance: formatMoney(balance) })}
+                  </p>
+                )}
                 {paymentTip > 0 && (
                   <div className="flex justify-between text-sm">
                     <span className="text-[var(--text-muted)]">
@@ -1735,7 +1746,7 @@ export function CheckoutPage() {
                 onChange={(e) => {
                   const method = e.target.value as PaymentMethod;
                   setPaymentMethod(method);
-                  // USD is cash-only; the BBVA terminal charges in MXN.
+                  // USD is cash-only; card payments are charged in MXN.
                   if (method !== "cash") {
                     setCurrency("MXN");
                     setAmountReceived("");
@@ -1818,10 +1829,10 @@ export function CheckoutPage() {
             {paymentMethod === "card" && (
               <div className="grid gap-2 rounded-lg border border-input bg-[var(--surface-muted)] p-3">
                 <div className="flex items-center gap-2">
-                  <Label className="mb-0">{t("checkout.bbvaTerminalTitle")}</Label>
+                  <Label className="mb-0">{t("checkout.cardPaymentTitle")}</Label>
                 </div>
                 <p className="text-xs text-[var(--text-muted)]">
-                  {t("checkout.bbvaTerminalInstructions", { amount: formatMoney(paymentCharge) })}
+                  {t("checkout.cardPaymentInstructions", { amount: formatMoney(paymentCharge) })}
                 </p>
                 {splitMode && (
                   <>
@@ -2013,7 +2024,7 @@ export function CheckoutPage() {
                   onClick={() => handleSubmitOrder()}
                   disabled={submitting || usdNeedsRate || receivedShort || splitInvalid || (splitMode && !online)}
                 >
-                  {submitting ? t("checkout.saving") : paymentMethod === "card" ? t("checkout.recordBbvaPayment") : t("checkout.recordPayment")}
+                  {submitting ? t("checkout.saving") : paymentMethod === "card" ? t("checkout.recordCardPayment") : t("checkout.recordPayment")}
                 </Button>
               </>
           </DialogFooter>

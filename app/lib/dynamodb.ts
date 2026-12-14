@@ -596,7 +596,7 @@ export type Order = {
   tax: number;
   tip: number;
   total: number;
-  // BBVA Terminal processing fee and net amount received (card payments only;
+  // Card processing fee and net amount received (card payments only;
   // 0 for cash). The customer is never charged this — it's cost tracking.
   processingFee: number;
   netAmount: number;
@@ -1090,7 +1090,7 @@ export async function setSelfCheckoutToken(id: string, token: string): Promise<v
 
 /**
  * Pay out (close) an open check. Sets the final tip/total/payment method and
- * flips status to "paid", which frees the table. BBVA Terminal card payments
+ * flips status to "paid", which frees the table. Card payments
  * are cashier-confirmed and close immediately like the other payment methods.
  */
 export async function closeCheckPaid(

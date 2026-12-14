@@ -37,6 +37,7 @@ import {
   Camera,
   History,
   XCircle,
+  CreditCard,
 } from "lucide-react";
 import {
   fetchMenuItems,
@@ -52,6 +53,7 @@ import {
   type Order,
   type OrderLineItem,
   type OrderModifier,
+  type PaymentMethod,
   type ServiceType,
 } from "../lib/dynamodb";
 import { UBER_FEATURES_ENABLED } from "../lib/features";
@@ -62,7 +64,10 @@ import {
   platformName,
   adjustmentsOf,
   blankOrder,
+  PAYMENT_METHODS,
+  canChangePaymentMethod,
   cancelOrder,
+  changePaidOrderPaymentMethod,
   computeTotals,
   getModifierGroups,
   lineSignature,
@@ -166,6 +171,9 @@ export function OrdersPage() {
   const [showCancel, setShowCancel] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
   const [showSelectedSplit, setShowSelectedSplit] = useState(false);
+  const [showPaymentChange, setShowPaymentChange] = useState(false);
+  const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>("cash");
+  const [paymentChangeReason, setPaymentChangeReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [auditCounts, setAuditCounts] = useState<Record<string, number>>({});
   const [timelineOrder, setTimelineOrder] = useState<Order | null>(null);
@@ -336,6 +344,45 @@ export function OrdersPage() {
     }
   }
 
+  const canChangePaymentOfSelectedOrder = Boolean(isManager && selectedOrder && canChangePaymentMethod(selectedOrder));
+  function openPaymentChange() {
+    if (!selectedOrder) return;
+    const current = selectedOrder.paymentMethod ?? "cash";
+    setNewPaymentMethod(PAYMENT_METHODS.find((m) => m !== current) ?? "cash");
+    setPaymentChangeReason("");
+    setShowPaymentChange(true);
+  }
+  async function changeSelectedPaymentMethod() {
+    if (!selectedOrder || !canChangePaymentOfSelectedOrder || !paymentChangeReason.trim()) return;
+    setBusy(true);
+    let changed: Awaited<ReturnType<typeof changePaidOrderPaymentMethod>> | null = null;
+    try {
+      changed = await changePaidOrderPaymentMethod(selectedOrder, newPaymentMethod);
+      await recordOrderAudit(
+        selectedOrder.id,
+        "payment_method_changed",
+        `Payment method changed from ${changed.from} to ${changed.to}`,
+        {
+          from: changed.from,
+          to: changed.to,
+          reason: paymentChangeReason.trim(),
+          total: selectedOrder.total,
+          processingFee: changed.processingFee,
+          netAmount: changed.netAmount,
+        },
+      );
+      setShowPaymentChange(false);
+      setSelectedOrder(null);
+      await load();
+    } catch (err) {
+      console.error("Failed to change payment method:", err);
+      // The order may already be updated when only the audit write failed; reload so the page shows the truth.
+      if (changed) await load();
+      setError(changed ? t("orders.paymentChangeAuditError") : t("orders.actionError"));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function cancelSelectedOrder() {
     if (!selectedOrder || !canCancelSelectedOrder) return;
     setBusy(true);
@@ -607,6 +654,8 @@ export function OrdersPage() {
                         onEdit={() => selectedOrder && startItemEdit(selectedOrder)}
                         canSplit={canSplitSelectedOrder}
                         onSplit={() => setShowSelectedSplit(true)}
+                        canChangePayment={canChangePaymentOfSelectedOrder}
+                        onChangePayment={openPaymentChange}
                         canCancel={canCancelSelectedOrder}
                         onCancel={() => {
                           setCancelReason("");
@@ -636,6 +685,8 @@ export function OrdersPage() {
           onEdit={() => selectedOrder && startItemEdit(selectedOrder)}
           canSplit={canSplitSelectedOrder}
           onSplit={() => setShowSelectedSplit(true)}
+          canChangePayment={canChangePaymentOfSelectedOrder}
+          onChangePayment={openPaymentChange}
           canCancel={canCancelSelectedOrder}
           onCancel={() => {
             setCancelReason("");
@@ -699,6 +750,38 @@ export function OrdersPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={showPaymentChange} onOpenChange={setShowPaymentChange}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("orders.changePaymentTitle")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-[var(--text-muted)]">
+            {t("orders.changePaymentBody", { method: t(`orders.paymentMethods.${selectedOrder?.paymentMethod ?? "cash"}`) })}
+          </p>
+          <div className="grid gap-1">
+            <Label>{t("orders.newPaymentMethod")}</Label>
+            <select
+              className={selectClass}
+              value={newPaymentMethod}
+              onChange={(event) => setNewPaymentMethod(event.target.value as PaymentMethod)}
+            >
+              {PAYMENT_METHODS.filter((m) => m !== (selectedOrder?.paymentMethod ?? "cash")).map((m) => (
+                <option key={m} value={m}>{t(`orders.paymentMethods.${m}`)}</option>
+              ))}
+            </select>
+          </div>
+          <div className="grid gap-1">
+            <Label>{t("orders.paymentChangeReason")}</Label>
+            <Input value={paymentChangeReason} onChange={(event) => setPaymentChangeReason(event.target.value)} />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowPaymentChange(false)} disabled={busy}>{t("orders.keep")}</Button>
+            <Button onClick={changeSelectedPaymentMethod} disabled={busy || !paymentChangeReason.trim()}>
+              {busy ? <Loader2 className="animate-spin" size={14} /> : <CreditCard size={14} />} {t("orders.changePaymentConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog open={showCancel} onOpenChange={setShowCancel}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -874,6 +957,8 @@ function OrderDetailsPanel({
   onEdit,
   canSplit = false,
   onSplit,
+  canChangePayment = false,
+  onChangePayment,
   canCancel = false,
   onCancel,
   embedded = false,
@@ -889,6 +974,8 @@ function OrderDetailsPanel({
   onEdit?: () => void;
   canSplit?: boolean;
   onSplit?: () => void;
+  canChangePayment?: boolean;
+  onChangePayment?: () => void;
   canCancel?: boolean;
   onCancel?: () => void;
   embedded?: boolean;
@@ -948,6 +1035,11 @@ function OrderDetailsPanel({
       {canSplit && onSplit && (
         <Button variant="outline" onClick={onSplit} disabled={busy} className="w-full">
           <Split size={14} /> {t("orders.split")}
+        </Button>
+      )}
+      {canChangePayment && onChangePayment && (
+        <Button variant="outline" onClick={onChangePayment} disabled={busy} className="w-full">
+          <CreditCard size={14} /> {t("orders.changePayment")}
         </Button>
       )}
       {canCancel && onCancel && (

@@ -1,6 +1,6 @@
 import { PutCommand, UpdateCommand, DeleteCommand } from "@aws-sdk/lib-dynamodb";
 import { TABLES } from "./tables";
-import { paymentsOf } from "./orderPayments";
+import { cardPaymentFees, paymentsOf } from "./orderPayments";
 import {
   getClient,
   getOrder,
@@ -11,6 +11,7 @@ import {
   type OrderLineItem,
   type OrderModifier,
   type OrderStatus,
+  type PaymentMethod,
   type ServiceType,
   type VoidedLine,
 } from "./dynamodb";
@@ -209,11 +210,11 @@ export async function cancelOrder(id: string, reason: string): Promise<void> {
 
 /**
  * Reopen a cancelled order, or a paid order that was not paid by card (card
- * payments are settled in the BBVA Terminal and must be refunded there instead).
+ * payments are settled by the card processor and must be refunded there instead).
  */
 export async function reopenOrder(order: Order): Promise<void> {
   if (order.status === "paid" && paymentsOf(order).some((p) => p.method === "card")) {
-    throw new Error("Card payments cannot be reopened. Refund them through the BBVA Terminal.");
+    throw new Error("Card payments cannot be reopened. Refund them through the card terminal.");
   }
   if (order.status !== "paid" && order.status !== "cancelled") {
     throw new Error("Only paid or cancelled orders can be reopened.");
@@ -230,6 +231,69 @@ export async function reopenOrder(order: Order): Promise<void> {
       ExpressionAttributeValues: { ":current": order.status, ":open": "open", ":zero": 0 },
     })
   );
+}
+
+export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
+
+/** A paid order can be corrected only when it has a single payment; split payments are ambiguous. */
+export function canChangePaymentMethod(order: Order): boolean {
+  return order.status === "paid" && paymentsOf(order).length === 1;
+}
+
+/**
+ * Correct the method of payment of a paid order (for a cashier mistake). Keeps the order-level fields, the
+ * single payment and the card fee/net amounts consistent. Returns what changed so the caller can log it.
+ */
+export async function changePaidOrderPaymentMethod(
+  order: Order,
+  method: PaymentMethod,
+): Promise<{ from: PaymentMethod; to: PaymentMethod; processingFee: number; netAmount: number }> {
+  const live = await getOrder(order.id);
+  if (!live || !canChangePaymentMethod(live)) {
+    throw new Error("Only paid orders with a single payment can change method of payment.");
+  }
+  const from: PaymentMethod = live.paymentMethod ?? "cash";
+  if (!PAYMENT_METHODS.includes(method) || method === from) throw new Error("Choose a different method of payment.");
+  const [payment] = paymentsOf(live);
+  const tip = payment.tip ?? 0;
+  const charge = round2(payment.amount + tip);
+  const card = method === "card" ? cardPaymentFees(payment.amount) : null;
+  const processingFee = card?.processingFee ?? 0;
+  const netAmount = card ? round2(card.netAmount + tip) : charge;
+  const names: Record<string, string> = { "#s": "status", "#pm": "paymentMethod" };
+  const values: Record<string, unknown> = {
+    ":paid": "paid",
+    ":old": from,
+    ":pm": method,
+    ":fee": processingFee,
+    ":net": netAmount,
+  };
+  let update = "SET #pm = :pm, processingFee = :fee, netAmount = :net";
+  // Cash-only details no longer apply once the order is not paid in cash.
+  if (method !== "cash") {
+    update += " REMOVE currency, exchangeRate, amountTendered, #chg";
+    names["#chg"] = "change";
+  }
+  if (live.payments) {
+    const { currency, exchangeRate, amountTendered, change, ...rest } = payment;
+    void currency; void exchangeRate; void amountTendered; void change;
+    const updated = method === "cash" ? { ...payment, method } : { ...rest, method };
+    const next = { ...updated, processingFee, netAmount };
+    values[":payments"] = [next];
+    update = update.replace("SET ", "SET payments = :payments, ");
+  }
+  const docClient = await getClient();
+  await docClient.send(
+    new UpdateCommand({
+      TableName: TABLES.orders,
+      Key: { id: order.id },
+      ConditionExpression: "#s = :paid AND (#pm = :old OR (attribute_not_exists(#pm) AND :old = :cashDefault))",
+      UpdateExpression: update,
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: { ...values, ":cashDefault": "cash" },
+    })
+  );
+  return { from, to: method, processingFee, netAmount };
 }
 
 /** Move a line to the order's voided list (kept for audit, never charged). */
