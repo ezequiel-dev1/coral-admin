@@ -833,6 +833,7 @@
     "saved": "Orden guardada.",
     "printAdditions": "Guardar e imprimir artículos agregados",
     "sendToKitchen": "Enviar a cocina",
+    "selectedItems": "{{n}} artículos seleccionados",
     "skipPrinting": "No imprimir tickets",
     "sentToKitchen": "Orden enviada a cocina.",
     "kitchenConfirmTitle": "Confirmar orden",

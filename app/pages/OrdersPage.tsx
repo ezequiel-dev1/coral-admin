@@ -27,6 +27,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  ChevronDown,
   RotateCcw,
   Search,
   Send,
@@ -82,7 +83,7 @@ import { MenuItemThumb } from "./MenuItemThumb";
 import { tableName } from "../lib/tableName";
 import { authedFetch } from "../lib/apiFetch";
 import { printAgent, canUsePrintAgent } from "../lib/printAgent";
-import { buildKitchenTickets } from "../lib/kitchenTicket";
+import { buildKitchenTicket, buildKitchenTickets } from "../lib/kitchenTicket";
 import { buildSaleTicket } from "../lib/saleTicket";
 import { paymentsOf } from "../lib/orderPayments";
 import { fetchOrderAudit, recordOrderAudit, type AuditEvent } from "../lib/audit";
@@ -1072,6 +1073,14 @@ function OrderEditor({
 
   // Real-time totals for whatever is currently in the draft.
   const totals = useMemo(() => computeTotals(draft.items, adjustmentsOf(draft)), [draft]);
+  // Visual aid while picking: quantity of each menu item already on the order (all its lines together).
+  const qtyByMenuItem = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const line of draft.items) map.set(line.menuItemId, (map.get(line.menuItemId) ?? 0) + line.quantity);
+    return map;
+  }, [draft.items]);
+  const selectedCount = useMemo(() => draft.items.reduce((n, line) => n + line.quantity, 0), [draft.items]);
+  const orderPanelRef = useRef<HTMLElement>(null);
 
   const available = useMemo(() => menuItems.filter((i) => i.available), [menuItems]);
   const categories = useMemo(() => {
@@ -1236,6 +1245,44 @@ function OrderEditor({
       if (saved) onClose();
     }, t("orders.saved"));
 
+  // Items added since the last save (new lines, or extra quantity on an existing line), for the kitchen additions ticket.
+  const addedItems = useMemo(() => {
+    const previous = new Map(lastSavedOrder.items.map((line) => [line.lineId, line.quantity]));
+    return draft.items.flatMap((line) => {
+      const extra = line.quantity - (line.lineId ? previous.get(line.lineId) ?? 0 : 0);
+      return extra > 0 ? [{ ...line, quantity: extra }] : [];
+    });
+  }, [draft.items, lastSavedOrder.items]);
+  // Edited order: save, then print only the added items as a kitchen ticket.
+  const handleSaveAndPrintAdditions = () =>
+    run(async () => {
+      const added = addedItems;
+      const saved = await persist();
+      if (!saved) return;
+      if (!canUsePrintAgent() || skipTickets) {
+        setMessage({ kind: "error", text: t("orders.reprintNoPrinter") });
+        return;
+      }
+      const menuItemById = new Map(menuItems.map((item) => [item.id, item]));
+      const job = buildKitchenTicket(
+        { ...saved, items: added },
+        (id) => menuItemById.get(id),
+        t,
+        saved.serviceType === "takeout" ? t("orders.takeout") : tableName(t, saved.tableLabel),
+        new Date(),
+        false,
+        "kitchenTicket.additionsTitle",
+      );
+      const result = await printAgent.print(job);
+      if (!result.ok) {
+        setMessage({
+          kind: "error",
+          text: result.message ? `${t("kitchenTicket.printFailed")} (${result.message})` : t("kitchenTicket.printFailed"),
+        });
+        return;
+      }
+      onClose();
+    });
   // "Send To Kitchen": validate first, then have the waiter confirm the items by seat.
   function handleSendToKitchen() {
     const problem = validate();
@@ -1461,13 +1508,23 @@ function OrderEditor({
                 <p className="text-sm text-[var(--text-muted)]">{t("orders.noMenuItems")}</p>
               ) : (
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
-                  {filteredItems.map((item) => (
+                  {filteredItems.map((item) => {
+                    const qty = qtyByMenuItem.get(item.id) ?? 0;
+                    return (
                     <button
                       key={item.id}
                       // Dishes with custom selections (for example soda flavors) ask which one first.
                       onClick={() => ((item.selectionOptions ?? []).length > 0 ? setItemDialog({ item }) : addMenuItem(item))}
-                      className="flex flex-col items-start gap-1 rounded-xl border border-input bg-[var(--surface)] p-3 text-left transition-all hover:border-primary hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50"
+                      aria-label={qty > 0 ? `${item.name} (${qty})` : undefined}
+                      className={`relative flex flex-col items-start gap-1 rounded-xl border bg-[var(--surface)] p-3 text-left transition-all hover:border-primary hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50 ${
+                        qty > 0 ? "border-[#3D4F9B] ring-2 ring-[#3D4F9B]/30" : "border-input"
+                      }`}
                     >
+                      {qty > 0 && (
+                        <span className="absolute right-1.5 top-1.5 z-10 flex h-7 min-w-7 items-center justify-center rounded-full bg-[#E48664] px-2 text-sm font-bold text-white shadow-md">
+                          {qty}
+                        </span>
+                      )}
                       <MenuItemThumb imageKey={item.imageKey} />
                       <span className="line-clamp-2 text-sm font-medium">{item.name}</span>
                       {item.category.trim().toLowerCase() === "combos" && item.description?.trim() && (
@@ -1480,15 +1537,32 @@ function OrderEditor({
                         {formatMoney(parsePrice(item.price))}
                       </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
+              )}
+              {/* Below the two-column layout the order panel sits under the menu: keep a running summary in view. */}
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => orderPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                  className="sticky bottom-3 z-20 mt-3 flex w-full items-center justify-between gap-3 rounded-xl bg-[#3D4F9B] px-4 py-3 text-white shadow-lg lg:hidden"
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="flex h-7 min-w-7 items-center justify-center rounded-full bg-[#E48664] px-2 text-sm font-bold">{selectedCount}</span>
+                    {t("orders.selectedItems", { n: String(selectedCount) })}
+                  </span>
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    {formatMoney(totals.total)} <ChevronDown size={16} />
+                  </span>
+                </button>
               )}
             </article>
           )}
         </div>
 
         {/* ------------------------- right: order panel ------------------------- */}
-        <aside className="grid content-start gap-3 rounded-xl border border-input bg-[var(--surface)] p-4 lg:sticky lg:top-4 lg:self-start">
+        <aside ref={orderPanelRef} className="grid content-start gap-3 rounded-xl border border-input bg-[var(--surface)] p-4 lg:sticky lg:top-4 lg:self-start">
           {!itemsOnly && (
             <section className="grid gap-4 border-b border-input pb-4" aria-label={t("orders.serviceType")}>
               <div className="grid gap-2">
@@ -1743,9 +1817,14 @@ function OrderEditor({
 
           {/* actions */}
           {itemsOnly ? (
-            <Button onClick={handleSaveItemChanges} disabled={busy || !dirty}>
-              {busy ? <Loader2 className="animate-spin" size={14} /> : <Pencil size={14} />} {t("orders.save")}
-            </Button>
+            <div className="grid gap-2">
+              <Button onClick={handleSaveItemChanges} disabled={busy || !dirty}>
+                {busy ? <Loader2 className="animate-spin" size={14} /> : <Pencil size={14} />} {t("orders.save")}
+              </Button>
+              <Button variant="outline" onClick={handleSaveAndPrintAdditions} disabled={busy || addedItems.length === 0}>
+                <Printer size={14} /> {t("orders.printAdditions")}
+              </Button>
+            </div>
           ) : readOnly ? (
             <div className="grid gap-2">
               <p className="text-xs text-[var(--text-muted)]">{t("orders.readOnlyNote")}</p>

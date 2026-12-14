@@ -833,6 +833,7 @@
     "saved": "Order saved.",
     "printAdditions": "Save and print added items",
     "sendToKitchen": "Send To Kitchen",
+    "selectedItems": "{{n}} items selected",
     "skipPrinting": "Don't print tickets",
     "sentToKitchen": "Order sent to kitchen.",
     "kitchenConfirmTitle": "Confirm order",
