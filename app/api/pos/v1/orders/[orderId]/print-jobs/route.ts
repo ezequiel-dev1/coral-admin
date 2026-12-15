@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isPosRequest, locationOf } from "@/app/lib/adminAuth";
-import { createKitchenPrintJob } from "@/app/lib/kitchenPrintJobs";
+import { createKitchenPrintJob, markPublishFailed } from "@/app/lib/kitchenPrintJobs";
 import { getOrder } from "@/app/lib/dynamodb-server";
 
 type Context = { params: Promise<{ orderId: string }> };
@@ -22,7 +22,10 @@ export async function POST(request: NextRequest, { params }: Context) {
   // native polling covers an unavailable event endpoint.
   if (created) {
     try { const { publishKitchenPrintRequested } = await import("@/app/lib/kitchenPrintEvents"); await publishKitchenPrintRequested(job); }
-    catch (err) { console.error("[kitchen-print] publish failed", { jobId: job.id, orderId, requestId: job.clientRequestId, error: err instanceof Error ? err.message : "unknown" }); }
+    catch (err) {
+      console.error("[kitchen-print] publish failed", { jobId: job.id, orderId, requestId: job.clientRequestId, error: err instanceof Error ? err.message : "unknown" });
+      await markPublishFailed(job);
+    }
   }
   return NextResponse.json({ job, created }, { status: created ? 201 : 200 });
 }

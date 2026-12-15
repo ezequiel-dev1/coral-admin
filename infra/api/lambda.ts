@@ -68,6 +68,9 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "GET /api/kitchen/v1/print-jobs": () => import("../../app/api/kitchen/v1/print-jobs/route"),
   "POST /api/kitchen/v1/printer-status": () => import("../../app/api/kitchen/v1/printer-status/route"),
   "GET /api/pos/v1/kitchen-printer-status": () => import("../../app/api/pos/v1/kitchen-printer-status/route"),
+  "GET /api/admin/v1/print-queue": () => import("../../app/api/admin/v1/print-queue/route"),
+  "GET /api/admin/v1/print-queue/alerts": () => import("../../app/api/admin/v1/print-queue/alerts/route"),
+  "GET /api/admin/v1/print-queue/printer-status": () => import("../../app/api/admin/v1/print-queue/printer-status/route"),
 };
 
 const DYNAMIC_ROUTES: Array<{ method: string; pattern: RegExp; load: () => Promise<RouteModule>; param?: string }> = [
@@ -77,6 +80,10 @@ const DYNAMIC_ROUTES: Array<{ method: string; pattern: RegExp; load: () => Promi
   { method: "POST", pattern: /^\/api\/pos\/v1\/orders\/([^/]+)\/print-jobs$/, load: () => import("../../app/api/pos/v1/orders/[orderId]/print-jobs/route") },
   { method: "POST", pattern: /^\/api\/kitchen\/v1\/print-jobs\/([^/]+)\/claim$/, load: () => import("../../app/api/kitchen/v1/print-jobs/[jobId]/claim/route") },
   { method: "POST", pattern: /^\/api\/kitchen\/v1\/print-jobs\/([^/]+)\/complete$/, load: () => import("../../app/api/kitchen/v1/print-jobs/[jobId]/complete/route") },
+  { method: "POST", pattern: /^\/api\/admin\/v1\/print-queue\/([^/]+)\/retry$/, param: "jobId", load: () => import("../../app/api/admin/v1/print-queue/[jobId]/retry/route") },
+  { method: "POST", pattern: /^\/api\/admin\/v1\/print-queue\/([^/]+)\/cancel$/, param: "jobId", load: () => import("../../app/api/admin/v1/print-queue/[jobId]/cancel/route") },
+  { method: "POST", pattern: /^\/api\/admin\/v1\/print-queue\/([^/]+)\/resolve$/, param: "jobId", load: () => import("../../app/api/admin/v1/print-queue/[jobId]/resolve/route") },
+  { method: "GET", pattern: /^\/api\/admin\/v1\/print-queue\/([^/]+)$/, param: "jobId", load: () => import("../../app/api/admin/v1/print-queue/[jobId]/route") },
   { method: "POST", pattern: /^\/api\/kitchen\/v1\/print-jobs\/([^/]+)\/fail$/, load: () => import("../../app/api/kitchen/v1/print-jobs/[jobId]/fail/route") },
 ];
 

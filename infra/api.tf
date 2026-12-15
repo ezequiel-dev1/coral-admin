@@ -53,6 +53,13 @@ locals {
     "POST /api/kitchen/v1/print-jobs/{jobId}/fail"               = true
     "POST /api/kitchen/v1/printer-status"                        = true
     "GET /api/pos/v1/kitchen-printer-status"                     = true
+    "GET /api/admin/v1/print-queue"                              = true
+    "GET /api/admin/v1/print-queue/alerts"                       = true
+    "GET /api/admin/v1/print-queue/printer-status"               = true
+    "GET /api/admin/v1/print-queue/{jobId}"                      = true
+    "POST /api/admin/v1/print-queue/{jobId}/retry"               = true
+    "POST /api/admin/v1/print-queue/{jobId}/cancel"              = true
+    "POST /api/admin/v1/print-queue/{jobId}/resolve"             = true
     "GET /api/self-checkout"                                     = false
     "POST /api/self-checkout"                                    = false
   }
@@ -119,8 +126,14 @@ resource "aws_iam_role_policy" "api" {
       {
         Sid      = "KitchenPrintJobs"
         Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
-        Resource = aws_dynamodb_table.production["kitchen-print-jobs"].arn
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan", "dynamodb:Query"]
+        Resource = [aws_dynamodb_table.production["kitchen-print-jobs"].arn, "${aws_dynamodb_table.production["kitchen-print-jobs"].arn}/index/*"]
+      },
+      {
+        Sid      = "KitchenPrintAudit"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Resource = aws_dynamodb_table.production["audit-events"].arn
       },
       {
         Sid      = "KitchenPrinterStatus"

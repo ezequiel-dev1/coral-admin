@@ -10,6 +10,42 @@ resource "aws_dynamodb_table" "kitchen_print_jobs" {
     type = "S"
   }
 
+  attribute {
+    name = "id"
+    type = "S"
+  }
+
+  attribute {
+    name = "locationId"
+    type = "S"
+  }
+
+  attribute {
+    name = "statusChangedAt"
+    type = "S"
+  }
+
+  # Lookup by job ID for claim/complete/fail (replaces a table scan).
+  global_secondary_index {
+    name            = "jobId-index"
+    hash_key        = "id"
+    projection_type = "ALL"
+  }
+
+  # Queue listing per location, ordered by last state change.
+  global_secondary_index {
+    name            = "location-status-index"
+    hash_key        = "locationId"
+    range_key       = "statusChangedAt"
+    projection_type = "ALL"
+  }
+
+  # Only terminal jobs carry expiresAt, so pending/claimed jobs never expire.
+  ttl {
+    attribute_name = "expiresAt"
+    enabled        = true
+  }
+
   tags = { Name = "coral-kitchen-print-jobs", Environment = "UAT" }
 }
 

@@ -19,6 +19,9 @@ import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
 import { AttendanceDevicePage } from "./pages/AttendanceDevicePage";
+import { PrintQueuePage } from "./pages/PrintQueuePage";
+import { fetchPrintAlerts, type PrintAlert } from "./lib/printQueueApi";
+import { ageParts } from "./lib/printQueueFormat";
 import { authedFetch } from "./lib/apiFetch";
 import { OfflineSupport } from "./OfflineSupport";
 import { Button } from "@/components/ui/button";
@@ -45,6 +48,7 @@ import {
   Soup,
   Fingerprint,
   MonitorPause,
+  Printer,
 } from "lucide-react";
 
 const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
@@ -63,7 +67,7 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance Device", "Assets", "Quotes"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance Device", "Assets", "Quotes", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -114,6 +118,9 @@ export function Dashboard() {
   const [inviteGroups, setInviteGroups] = useState<string[]>(["Mesero"]);
   const [inviteMessage, setInviteMessage] = useState("");
   const [uberNotifications, setUberNotifications] = useState<Array<{ id: string; title: string; at: string; read: boolean; kind: "uber" | "paid" }>>([]);
+  // Print queue alerts are conditions that hold right now, not events, so they replace each other on every poll.
+  const [printAlerts, setPrintAlerts] = useState<{ alerts: PrintAlert[]; at: number }>({ alerts: [], at: 0 });
+  const [seenPrintAlerts, setSeenPrintAlerts] = useState<Set<string>>(new Set());
   const knownUberOrderIds = useRef<Set<string> | null>(null);
   const knownSelfCheckoutPaidIds = useRef<Set<string> | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
@@ -208,6 +215,28 @@ export function Dashboard() {
   const isOverlord = user?.groups?.includes("Overlord") ?? false;
   const isAdministrator = user?.groups?.includes("Administrator") ?? false;
   const isManager = user?.groups?.includes("Manager") ?? false;
+  // Print Queue is open to Administrator, Manager and Overlord (Overlord is not implied by isAdministrator).
+  const canViewPrintQueue = isAdministrator || isManager || isOverlord;
+  useEffect(() => {
+    if (!canViewPrintQueue) return;
+    let active = true;
+    const controller = new AbortController();
+    const poll = () => {
+      if (document.hidden) return;
+      fetchPrintAlerts(controller.signal)
+        .then((alerts) => { if (active) setPrintAlerts({ alerts, at: Date.now() }); })
+        // A failed poll keeps the alerts already shown; the Print Queue page reports load errors itself.
+        .catch(() => undefined);
+    };
+    poll();
+    const timer = window.setInterval(poll, 10_000);
+    return () => { active = false; controller.abort(); window.clearInterval(timer); };
+  }, [canViewPrintQueue]);
+  const unseenPrintAlerts = printAlerts.alerts.filter((alert) => !seenPrintAlerts.has(alert.key));
+  const printAlertText = (alert: PrintAlert) => {
+    const { unit, n } = ageParts(printAlerts.at - Date.parse(alert.since));
+    return t(`notifications.print.${alert.kind}`, { count: String(alert.count), age: t(`printQueue.${unit}`, { n: String(n) }) });
+  };
 
   // Managers and Meseros get the day-to-day pages (Orders, Checkout); admin-only pages need Administrator/Overlord.
   const isStaff =
@@ -228,10 +257,12 @@ export function Dashboard() {
     { key: "Attendance Device", group: "Management", administrator: true, label: t("nav.attendanceDevice"), icon: Fingerprint, public: false },
     { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
+    { key: "Print Queue", group: "Management", printQueue: true, label: t("nav.printQueue"), icon: Printer, public: false },
   ];
 
   const navItems = allNavItems.filter((item) =>
-    item.public || (item.administrator && (isAdministrator || (item.manager && isManager))) || (!item.administrator && (isPrivileged || (item.staff && isStaff)))
+    ("printQueue" in item && item.printQueue ? canViewPrintQueue : false) ||
+    item.public || (item.administrator && (isAdministrator || (item.manager && isManager))) || (!("printQueue" in item) && !item.administrator && (isPrivileged || (item.staff && isStaff)))
   );
 
   // If the requested tab isn't allowed for this user, fall back to their first available tab.
@@ -367,9 +398,9 @@ export function Dashboard() {
             <div className="notifications-wrap">
             <Button variant="ghost" size="icon" onClick={() => setNotificationsOpen((open) => !open)} className="text-[#E48664] relative" aria-label="Notifications">
               <Bell size={18} />
-              {uberNotifications.filter((note) => !note.read).length > 0 && <span className="notification-count">{uberNotifications.filter((note) => !note.read).length}</span>}
+              {uberNotifications.filter((note) => !note.read).length + unseenPrintAlerts.length > 0 && <span className="notification-count">{uberNotifications.filter((note) => !note.read).length + unseenPrintAlerts.length}</span>}
             </Button>
-            {notificationsOpen && <div className="notifications-menu"><strong>{t("notifications.title")}</strong>{uberNotifications.length === 0 ? <p>{t("notifications.empty")}</p> : uberNotifications.map((note) => <button className={note.read ? "notification-read" : ""} key={`${note.kind}-${note.id}`} onClick={() => { setTab("Orders"); setUberNotifications((previous) => previous.map((item) => item.id === note.id && item.kind === note.kind ? { ...item, read: true } : item)); setNotificationsOpen(false); }}><span>{t(note.kind === "paid" ? "notifications.customerPaid" : "notifications.uberNew", { id: note.title })}</span><small>{note.at}</small></button>)}</div>}
+            {notificationsOpen && <div className="notifications-menu"><strong>{t("notifications.title")}</strong>{printAlerts.alerts.map((alert) => <button className={seenPrintAlerts.has(alert.key) ? "notification-alert notification-read" : "notification-alert"} key={alert.key} onClick={() => { setTab("Print Queue"); setSeenPrintAlerts((previous) => new Set(previous).add(alert.key)); setNotificationsOpen(false); }}><span>{printAlertText(alert)}</span></button>)}{uberNotifications.length === 0 && printAlerts.alerts.length === 0 ? <p>{t("notifications.empty")}</p> : uberNotifications.map((note) => <button className={note.read ? "notification-read" : ""} key={`${note.kind}-${note.id}`} onClick={() => { setTab("Orders"); setUberNotifications((previous) => previous.map((item) => item.id === note.id && item.kind === note.kind ? { ...item, read: true } : item)); setNotificationsOpen(false); }}><span>{t(note.kind === "paid" ? "notifications.customerPaid" : "notifications.uberNew", { id: note.title })}</span><small>{note.at}</small></button>)}</div>}
             </div>
             {isOverlord && <Button variant="ghost" size="icon" onClick={() => setUatSettingsOpen(true)} className="text-[#E48664]" aria-label="Settings"><Settings size={18} /></Button>}
             <Button variant="ghost" size="icon" onClick={logout} aria-label="Sign out" className="text-[#E48664] hover:text-[#E48664] hover:bg-[#E48664]/10">
@@ -391,6 +422,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Attendance Device" && <AttendanceDevicePage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
+          {canViewPrintQueue && activeTab === "Print Queue" && <PrintQueuePage />}
         </div>
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>
           <DialogContent className="sm:max-w-sm">

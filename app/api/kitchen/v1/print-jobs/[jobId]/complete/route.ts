@@ -6,7 +6,7 @@ function device(request: NextRequest) { try { const p = JSON.parse(Buffer.from(r
 export async function POST(request: NextRequest, { params }: Context) {
   if (!isKitchenPrinterRequest(request)) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   const id = (await params).jobId; const outcome = await finishKitchenPrintJob({ id, locationId: locationOf(request), claimedBy: device(request), printed: true });
-  if (outcome === "not-found") return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (outcome === "not-owned") return NextResponse.json({ error: "Claim expired or belongs to another device" }, { status: 409 });
+  if (outcome.kind === "not-found") return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (outcome.kind === "not-owned") return NextResponse.json({ error: "Claim expired or belongs to another device" }, { status: 409 });
   console.info("[kitchen-print] complete", { jobId: id }); return NextResponse.json({ completed: true });
 }

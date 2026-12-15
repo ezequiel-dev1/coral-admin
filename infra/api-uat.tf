@@ -100,8 +100,14 @@ resource "aws_iam_role_policy" "api_uat" {
       {
         Sid      = "KitchenPrintJobs"
         Effect   = "Allow"
-        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan"]
-        Resource = aws_dynamodb_table.kitchen_print_jobs.arn
+        Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan", "dynamodb:Query"]
+        Resource = [aws_dynamodb_table.kitchen_print_jobs.arn, "${aws_dynamodb_table.kitchen_print_jobs.arn}/index/*"]
+      },
+      {
+        Sid      = "KitchenPrintAudit"
+        Effect   = "Allow"
+        Action   = ["dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Query"]
+        Resource = aws_dynamodb_table.audit_events.arn
       },
       {
         Sid      = "KitchenPrinterStatus"

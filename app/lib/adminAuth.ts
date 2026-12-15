@@ -65,3 +65,9 @@ export function actorOf(req: NextRequest): { id: string; name: string; email: st
   const roles = Array.isArray(claims["cognito:groups"]) ? (claims["cognito:groups"] as unknown[]).map(String) : [];
   return { id, name, email, roles, source: "web" };
 }
+/** Print queue dashboard: Administrator, Manager and Overlord. Kitchen printer principals are excluded. */
+export function isPrintQueueOperatorRequest(req: NextRequest): boolean {
+  const groups = groupsOf(req);
+  if (groups === null) return !process.env.AWS_LAMBDA_FUNCTION_NAME;
+  return groups.some((g) => g === "Administrator" || g === "Manager" || g === "Overlord");
+}
