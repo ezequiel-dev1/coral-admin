@@ -151,6 +151,7 @@ export function PayrollReceiptsPrint({
   onConfirm,
   onPrinted,
   confirmLabel = "Guardar e imprimir",
+  copies = 1,
 }: {
   receipts: PayrollReceipt[];
   onClose: () => void;
@@ -158,6 +159,8 @@ export function PayrollReceiptsPrint({
   onConfirm: () => Promise<boolean>;
   onPrinted?: () => void;
   confirmLabel?: string;
+  /** Pages printed per receipt, one after the other (e.g. 2 = employee copy and company copy). */
+  copies?: number;
 }) {
   const [busy, setBusy] = useState(false);
 
@@ -195,9 +198,9 @@ export function PayrollReceiptsPrint({
         </button>
       </div>
       <div className="pm-scroll">
-        {receipts.map((r) => (
-          <ReceiptView key={r.id} r={r} />
-        ))}
+        {receipts.flatMap((r) =>
+          Array.from({ length: copies }, (_, n) => <ReceiptView key={`${r.id}-${n}`} r={r} />)
+        )}
       </div>
     </div>
   );

@@ -1585,6 +1585,7 @@ export async function deleteReservation(id: string): Promise<void> {
 
 // --- Employees & weekly payroll receipts ---
 import type { BankAccount } from "./bankAccount";
+import { generateBadgeId } from "./badgeId";
 
 export type EmployeeDocumentType =
   | "actaNacimiento"
@@ -1625,6 +1626,8 @@ export type Employee = {
   fullName: string;
   /** Optional 4-digit employee number, unique across employees (kept as text to preserve leading zeros). */
   employeeNumber?: string;
+  /** Auto-generated, immutable badge ID (CRAL-YYYYMMDD-INITIALS) encoded in the badge QR. */
+  badgeId?: string;
   position: string;
   phone: string;
   email: string;
@@ -1665,15 +1668,35 @@ export async function fetchEmployees(): Promise<Employee[]> {
 
 export async function createEmployee(input: EmployeeInput): Promise<Employee> {
   const docClient = await getClient();
+  const createdAt = new Date().toISOString();
+  const existing = await fetchEmployees();
   const record: Employee = {
     id: `emp-${Date.now()}`,
-    createdAt: new Date().toISOString(),
+    createdAt,
     ...input,
+    badgeId: generateBadgeId({ ...input, createdAt }, existing.map((e) => e.badgeId ?? "")),
   };
   await docClient.send(new PutCommand({ TableName: TABLES.employees, Item: record }));
   return record;
 }
 
+/** Gives every employee without a badge ID one, saving it. Returns the updated list. */
+export async function ensureBadgeIds(employees: Employee[]): Promise<Employee[]> {
+  const taken = employees.map((e) => e.badgeId ?? "").filter(Boolean);
+  const result: Employee[] = [];
+  for (const e of employees) {
+    if (e.badgeId) {
+      result.push(e);
+      continue;
+    }
+    const badgeId = generateBadgeId(e, taken);
+    taken.push(badgeId);
+    const updated = { ...e, badgeId };
+    await updateEmployee(updated);
+    result.push(updated);
+  }
+  return result;
+}
 export async function updateEmployee(employee: Employee): Promise<void> {
   const docClient = await getClient();
   await docClient.send(
@@ -1817,6 +1840,25 @@ export async function fetchPayrollReceipts(weekEnd: string): Promise<PayrollRece
   return (result.Items || []) as PayrollReceipt[];
 }
 
+/** Every receipt saved for one employee, newest pay period first. */
+export async function fetchEmployeePayrollReceipts(employeeId: string): Promise<PayrollReceipt[]> {
+  const docClient = await getClient();
+  const items: PayrollReceipt[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const result = await docClient.send(
+      new ScanCommand({
+        TableName: TABLES.payrollReceipts,
+        FilterExpression: "employeeId = :e",
+        ExpressionAttributeValues: { ":e": employeeId },
+        ExclusiveStartKey: startKey,
+      })
+    );
+    items.push(...((result.Items || []) as PayrollReceipt[]));
+    startKey = result.LastEvaluatedKey;
+  } while (startKey);
+  return items.sort((a, b) => b.weekEnd.localeCompare(a.weekEnd) || b.weekStart.localeCompare(a.weekStart));
+}
 /** Create or overwrite the receipt for an employee + week (one per pair). */
 export async function savePayrollReceipt(
   input: PayrollReceiptInput,

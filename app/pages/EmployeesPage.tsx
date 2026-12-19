@@ -18,6 +18,7 @@ import { AlertTriangle, Plus, Pencil, Paperclip, Banknote, Eye, ExternalLink, X 
 import {
   fetchEmployees,
   createEmployee,
+  ensureBadgeIds,
   updateEmployee,
   Employee,
   EmployeeInput,
@@ -30,7 +31,9 @@ import { formatMXN, toDateStr } from "../lib/payroll";
 import { MEXICO_BANKS, emptyBankAccount, bankFromClabe, bankAccountError } from "../lib/bankAccount";
 import { getMissingDocuments } from "../lib/employeeDocs";
 import { EmployeeDocumentsViewer } from "./EmployeeDocumentsViewer";
-import { EmployeePayrollDialog } from "./EmployeePayrollDialog";
+import { EmployeePayrollHistory } from "./EmployeePayrollHistory";
+import { EmployeeBadge } from "./EmployeeBadge";
+import { WeeklyPayrollWizard } from "./WeeklyPayrollWizard";
 import { EmployeePhotoField } from "./EmployeePhotoField";
 
 const DOC_TYPES: EmployeeDocumentType[] = [
@@ -47,6 +50,14 @@ const DOC_TYPES: EmployeeDocumentType[] = [
   "solicitudEmpleo",
 ];
 
+type EmployeeTab = "general" | "contacts" | "documents" | "payroll" | "badge";
+const EMPLOYEE_TABS: { key: EmployeeTab; label: string }[] = [
+  { key: "general", label: "employees.tabGeneral" },
+  { key: "contacts", label: "employees.tabContacts" },
+  { key: "documents", label: "employees.tabDocuments" },
+  { key: "payroll", label: "employees.tabPayroll" },
+  { key: "badge", label: "employees.tabBadge" },
+];
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -81,11 +92,14 @@ function num(v: string): number {
 
 export function EmployeesPage() {
   const { t } = useTranslation();
-  const [payrollFor, setPayrollFor] = useState<Employee | null>(null);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [showModal, setShowModal] = useState(false);
+  const [dialogTab, setDialogTab] = useState<EmployeeTab>("general");
+  /** The dialog opens read-only for existing employees; "Edit" unlocks it. */
+  const [readOnly, setReadOnly] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
   const [form, setForm] = useState<EmployeeInput>(emptyForm());
   const [pending, setPending] = useState<PendingDoc[]>([]);
@@ -105,7 +119,7 @@ export function EmployeesPage() {
   async function load() {
     setLoading(true);
     try {
-      setEmployees(await fetchEmployees());
+      setEmployees(await ensureBadgeIds(await fetchEmployees()));
     } catch (err) {
       console.error("Failed to fetch employees:", err);
     } finally {
@@ -114,15 +128,18 @@ export function EmployeesPage() {
   }
 
   function openCreate() {
+    setReadOnly(false);
     setEditing(null);
     setForm(emptyForm());
     setPending([]);
     setPendingPhoto(null);
     setError("");
+    setDialogTab("general");
     setShowModal(true);
   }
 
-  function openEdit(e: Employee) {
+  function openView(e: Employee) {
+    setReadOnly(true);
     setEditing(e);
     const { id: _id, createdAt: _createdAt, ...rest } = e;
     void _id;
@@ -131,6 +148,7 @@ export function EmployeesPage() {
     setPending([]);
     setPendingPhoto(null);
     setError("");
+    setDialogTab("general");
     setShowModal(true);
   }
 
@@ -213,6 +231,25 @@ export function EmployeesPage() {
 
   const columns: ColumnDef<Employee, unknown>[] = useMemo(
     () => [
+      {
+        id: "actions",
+        header: "",
+        size: 64,
+        enableResizing: false,
+        cell: ({ row }) => (
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon-lg"
+              onClick={() => openView(row.original)}
+              aria-label={t("employees.viewItem")}
+              title={t("employees.viewItem")}
+            >
+              <Eye className="size-5" />
+            </Button>
+          </div>
+        ),
+      },
       { accessorKey: "employeeNumber", header: t("employees.employeeNumber"), size: 110, cell: ({ getValue }) => (getValue() as string) || "—" },
       { accessorKey: "fullName", header: t("employees.fullName"), size: 220 },
       { accessorKey: "position", header: t("employees.position"), size: 160, meta: { filterVariant: "checkbox" } },
@@ -278,28 +315,6 @@ export function EmployeesPage() {
           </Badge>
         ),
       },
-      {
-        id: "actions",
-        header: "",
-        size: 150,
-        cell: ({ row }) => (
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              disabled={!row.original.active}
-              onClick={() => setPayrollFor(row.original)}
-              aria-label={t("employees.payroll")}
-              title={t("employees.payroll")}
-            >
-              <Banknote />
-            </Button>
-            <Button variant="ghost" size="icon-sm" onClick={() => openEdit(row.original)} aria-label="Edit">
-              <Pencil />
-            </Button>
-          </div>
-        ),
-      },
     ],
     [t]
   );
@@ -307,7 +322,7 @@ export function EmployeesPage() {
   const set = <K extends keyof EmployeeInput>(k: K, v: EmployeeInput[K]) => setForm((f) => ({ ...f, [k]: v }));
   const mobileEmployees = employees.filter((employee) => {
     const query = mobileSearch.trim().toLocaleLowerCase();
-    return !query || [employee.fullName, employee.employeeNumber ?? "", employee.position, employee.phone].some((value) => value.toLocaleLowerCase().includes(query));
+    return !query || [employee.fullName, employee.employeeNumber ?? "", employee.badgeId ?? "", employee.position, employee.phone].some((value) => value.toLocaleLowerCase().includes(query));
   });
 
   return (
@@ -321,6 +336,10 @@ export function EmployeesPage() {
           <Button variant="outline" onClick={() => setShowAllMissing(true)}>
             <AlertTriangle data-icon="inline-start" />
             {t("employees.missingDocsButton")}
+          </Button>
+          <Button variant="outline" onClick={() => setWizardOpen(true)}>
+            <Banknote data-icon="inline-start" />
+            {t("employees.weeklyPayroll")}
           </Button>
           <Button onClick={openCreate}>
             <Plus data-icon="inline-start" />
@@ -388,17 +407,13 @@ export function EmployeesPage() {
                     )}
                   </dl>
                   <div className="employee-mobile-actions">
-                    <Button disabled={!employee.active} onClick={() => setPayrollFor(employee)}>
-                      <Banknote data-icon="inline-start" />
-                      {t("employees.payroll")}
-                    </Button>
                     <Button variant="outline" disabled={documentCount === 0} onClick={() => setViewing(employee)}>
                       <Eye data-icon="inline-start" />
                       {t("employees.viewDocuments")}
                     </Button>
-                    <Button variant="outline" onClick={() => openEdit(employee)}>
-                      <Pencil data-icon="inline-start" />
-                      {t("employees.editItem")}
+                    <Button variant="outline" onClick={() => openView(employee)}>
+                      <Eye data-icon="inline-start" />
+                      {t("employees.viewItem")}
                     </Button>
                   </div>
                 </article>
@@ -408,7 +423,6 @@ export function EmployeesPage() {
         )}
       </section>
 
-      <EmployeePayrollDialog employee={payrollFor} onClose={() => setPayrollFor(null)} />
 
       <EmployeeDocumentsViewer employee={viewing} onClose={() => setViewing(null)} />
 
@@ -459,13 +473,14 @@ export function EmployeesPage() {
           })()}
         </DialogContent>
       </Dialog>
+      <WeeklyPayrollWizard open={wizardOpen} employees={employees} onClose={() => setWizardOpen(false)} />
       <Dialog open={showModal} onOpenChange={setShowModal}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto overflow-x-hidden grid-cols-[minmax(0,1fr)]">
+        <DialogContent className="sm:max-w-4xl max-h-[92vh] overflow-y-auto overflow-x-hidden grid-cols-[minmax(0,1fr)]">
           <DialogHeader>
-            <DialogTitle>{editing ? t("employees.editItem") : t("employees.addItem")}</DialogTitle>
+            <DialogTitle>{!editing ? t("employees.addItem") : readOnly ? t("employees.viewItem") : t("employees.editItem")}</DialogTitle>
           </DialogHeader>
           <div className="grid min-w-0 gap-4 py-2 [&_.grid>*]:min-w-0">
-            <div className="grid items-start gap-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
+            <fieldset disabled={readOnly} className="grid min-w-0 items-start gap-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
               <EmployeePhotoField
                 photoKey={form.photoKey}
                 pendingFile={pendingPhoto}
@@ -475,7 +490,7 @@ export function EmployeesPage() {
                 }}
               />
               <div className="grid min-w-0 content-start gap-4">
-                <div className="grid grid-cols-3 gap-4">
+                <div className="grid grid-cols-4 gap-4">
                   <div className="grid content-start gap-2">
                     <Label>{t("employees.fullName")}</Label>
                     <Input value={form.fullName} onChange={(e) => set("fullName", e.target.value)} />
@@ -500,8 +515,19 @@ export function EmployeesPage() {
                       </p>
                     )}
                   </div>
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.status")}</Label>
+                    <label className="flex h-8 items-center gap-2 text-sm">
+                      <input type="checkbox" checked={form.active} onChange={(e) => set("active", e.target.checked)} />
+                      {t("employees.active")}
+                    </label>
+                  </div>
                 </div>
                 <div className="grid grid-cols-3 gap-4">
+                  <div className="grid gap-2">
+                    <Label>{t("employees.hireDate")}</Label>
+                    <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
+                  </div>
                   <div className="grid gap-2">
                     <Label>{t("employees.weeklySalary")}</Label>
                     <Input
@@ -512,6 +538,17 @@ export function EmployeesPage() {
                       onChange={(e) => set("weeklySalary", num(e.target.value))}
                     />
                   </div>
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.badgeId")}</Label>
+                    <Input
+                      value={editing?.badgeId ?? ""}
+                      readOnly
+                      placeholder={t("employees.badgeIdPending")}
+                      className="font-mono"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-4">
                   <div className="grid gap-2">
                     <Label>{t("employees.paymentMethod")}</Label>
                     <select
@@ -523,198 +560,244 @@ export function EmployeesPage() {
                       <option value="transfer">{t("employees.pay_transfer")}</option>
                     </select>
                   </div>
-                  <div className="grid gap-2">
-                    <Label>{t("employees.hireDate")}</Label>
-                    <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
-                  </div>
-                </div>
-                <div className="grid gap-2">
-                  <Label>{t("employees.bankAccount")} (CLABE)</Label>
-                  <div className="grid grid-cols-2 gap-4">
-                    <select className={selectClass} aria-label={t("employees.bank")} value={bank.bank} onChange={(e) => setBank({ bank: e.target.value })}>
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.bank")}</Label>
+                    <select className={selectClass} value={bank.bank} onChange={(e) => setBank({ bank: e.target.value })}>
                       <option value="">{t("employees.bankSelect")}</option>
                       {MEXICO_BANKS.map((b) => (
                         <option key={b.prefix} value={b.prefix}>{b.name}</option>
                       ))}
                     </select>
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label>CLABE</Label>
                     <Input
                       inputMode="numeric"
-                      aria-label={t("employees.bankNumber")}
                       maxLength={18}
                       placeholder={t("employees.clabePlaceholder")}
                       value={bank.number}
                       onChange={(e) => setBank({ number: e.target.value })}
                     />
                   </div>
-                  {bankError && <p className="text-sm text-destructive">{t(`employees.${bankError}`)}</p>}
+                </div>
+                {bankError && <p className="text-sm text-destructive">{t(`employees.${bankError}`)}</p>}
+              </div>
+            </fieldset>
+            <hr className="border-t border-[var(--line)]" />
+            <div role="tablist" className="flex gap-2">
+              {EMPLOYEE_TABS.filter((tab) => (tab.key !== "payroll" || editing) && (tab.key !== "badge" || editing?.photoKey)).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={dialogTab === tab.key}
+                  onClick={() => setDialogTab(tab.key)}
+                  className={`rounded-lg border px-4 py-1.5 text-sm font-medium transition-colors ${
+                    dialogTab === tab.key
+                      ? "border-ring bg-muted text-foreground"
+                      : "border-input text-muted-foreground hover:bg-muted/50"
+                  }`}
+                >
+                  {t(tab.label)}
+                </button>
+              ))}
+            </div>
+            {/* All panels share one grid cell so the dialog keeps the height of the tallest tab. */}
+            <div className="grid">
+            <fieldset disabled={readOnly} role="tabpanel" aria-hidden={dialogTab !== "general"} className={`col-start-1 row-start-1 grid min-w-0 content-start gap-4 ${dialogTab === "general" ? "" : "invisible"}`}>
+              <div className="grid grid-cols-3 gap-4">
+                <div className="grid gap-2">
+                  <Label>CURP</Label>
+                  <Input maxLength={18} value={form.curp} onChange={(e) => set("curp", e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label>RFC</Label>
+                  <Input maxLength={13} value={form.rfc} onChange={(e) => set("rfc", e.target.value)} />
+                </div>
+                <div className="grid gap-2">
+                  <Label>NSS</Label>
+                  <Input maxLength={11} value={form.nss} onChange={(e) => set("nss", e.target.value)} />
                 </div>
               </div>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="grid gap-2">
-                <Label>CURP</Label>
-                <Input maxLength={18} value={form.curp} onChange={(e) => set("curp", e.target.value)} />
+              <div className="grid grid-cols-3 gap-4">
+                <div className="grid gap-2">
+                  <Label>{t("employees.phone")}</Label>
+                  <Input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
+                </div>
+                <div className="col-span-2 grid gap-2">
+                  <Label>{t("employees.email")}</Label>
+                  <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
+                </div>
               </div>
               <div className="grid gap-2">
-                <Label>RFC</Label>
-                <Input maxLength={13} value={form.rfc} onChange={(e) => set("rfc", e.target.value)} />
+                <Label>{t("employees.address")}</Label>
+                <Input value={form.address} onChange={(e) => set("address", e.target.value)} />
               </div>
-              <div className="grid gap-2">
-                <Label>NSS</Label>
-                <Input maxLength={11} value={form.nss} onChange={(e) => set("nss", e.target.value)} />
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="grid gap-2">
-                <Label>{t("employees.phone")}</Label>
-                <Input type="tel" value={form.phone} onChange={(e) => set("phone", e.target.value)} />
-              </div>
-              <div className="col-span-2 grid gap-2">
-                <Label>{t("employees.email")}</Label>
-                <Input type="email" value={form.email} onChange={(e) => set("email", e.target.value)} />
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label>{t("employees.address")}</Label>
-              <Input value={form.address} onChange={(e) => set("address", e.target.value)} />
-            </div>
 
-            <div className="grid gap-2">
-              <div className="flex items-center justify-between">
-                <Label className="mb-0">{t("employees.emergencyContacts")}</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => set("emergencyContacts", [...form.emergencyContacts, { name: "", relationship: "", phone: "" }])}
-                >
-                  <Plus data-icon="inline-start" />
-                  {t("employees.addContact")}
-                </Button>
-              </div>
-              {form.emergencyContacts.length === 0 && (
-                <p className="text-xs text-[var(--text-muted)]">{t("employees.noContacts")}</p>
-              )}
-              {form.emergencyContacts.map((c, i) => {
-                const update = (patch: Partial<EmergencyContact>) =>
-                  set("emergencyContacts", form.emergencyContacts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-                return (
-                  <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
-                    <Input
-                      placeholder={t("employees.contactName")}
-                      aria-label={t("employees.contactName")}
-                      value={c.name}
-                      onChange={(e) => update({ name: e.target.value })}
-                    />
-                    <Input
-                      placeholder={t("employees.relationship")}
-                      aria-label={t("employees.relationship")}
-                      value={c.relationship}
-                      onChange={(e) => update({ relationship: e.target.value })}
-                    />
-                    <Input
-                      type="tel"
-                      placeholder={t("employees.phone")}
-                      aria-label={t("employees.phone")}
-                      value={c.phone}
-                      onChange={(e) => update({ phone: e.target.value })}
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => set("emergencyContacts", form.emergencyContacts.filter((_, j) => j !== i))}
-                      aria-label={t("employees.remove")}
-                    >
-                      <X />
-                    </Button>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="grid gap-2">
-              <Label>{t("employees.documents")}</Label>
-              <ul className="grid gap-1 text-sm">
-                {form.documents.map((d) => (
-                  <li key={d.key} className="flex items-center gap-2">
-                    <Badge variant="secondary" className="shrink-0">{t(`employees.doc_${d.type}`)}</Badge>
-                    <span className="min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>
-                    <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => openDocument(d)} aria-label={t("employees.open")}>
-                      <ExternalLink />
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0"
-                      onClick={() => set("documents", form.documents.filter((x) => x.key !== d.key))}
-                      aria-label={t("employees.remove")}
-                    >
-                      <X />
-                    </Button>
-                  </li>
-                ))}
-                {pending.map((p, i) => (
-                  <li key={`${p.file.name}-${i}`} className="flex items-center gap-2">
-                    <Badge variant="outline" className="shrink-0">{t(`employees.doc_${p.type}`)}</Badge>
-                    <span className="min-w-0 flex-1 truncate" title={p.file.name}>{p.file.name}</span>
-                    <span className="shrink-0 text-xs text-[var(--text-muted)]">{t("employees.pendingUpload")}</span>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="shrink-0"
-                      onClick={() => setPending(pending.filter((_, j) => j !== i))}
-                      aria-label={t("employees.remove")}
-                    >
-                      <X />
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex items-center gap-2" style={{ flexDirection: "row" }}>
-                <select
-                  className={selectClass}
-                  style={{ width: "auto" }}
-                  value={newDocType}
-                  onChange={(e) => setNewDocType(e.target.value as EmployeeDocumentType)}
-                  aria-label={t("employees.docType")}
-                >
-                  {DOC_TYPES.map((d) => (
-                    <option key={d} value={d}>{t(`employees.doc_${d}`)}</option>
-                  ))}
-                </select>
-                <Input
-                  className="min-w-0 flex-1"
-                  type="file"
-                  accept="image/*,application/pdf"
-                  multiple
-                  onChange={(e) => {
-                    const files = Array.from(e.target.files ?? []);
-                    setPending((p) => [...p, ...files.map((file) => ({ file, type: newDocType }))]);
-                    e.target.value = "";
-                  }}
+              <div className="grid gap-2">
+                <Label>{t("employees.notes")}</Label>
+                <textarea
+                  className="w-full min-h-[70px] rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y"
+                  value={form.notes}
+                  onChange={(e) => set("notes", e.target.value)}
                 />
               </div>
-            </div>
+            </fieldset>
+            <fieldset disabled={readOnly} role="tabpanel" aria-hidden={dialogTab !== "contacts"} className={`col-start-1 row-start-1 grid min-w-0 content-start gap-4 ${dialogTab === "contacts" ? "" : "invisible"}`}>
+              <div className="grid gap-2">
+                <div className="flex items-center justify-between">
+                  <Label className="mb-0">{t("employees.emergencyContacts")}</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => set("emergencyContacts", [...form.emergencyContacts, { name: "", relationship: "", phone: "" }])}
+                  >
+                    <Plus data-icon="inline-start" />
+                    {t("employees.addContact")}
+                  </Button>
+                </div>
+                {form.emergencyContacts.length === 0 && (
+                  <p className="text-xs text-[var(--text-muted)]">{t("employees.noContacts")}</p>
+                )}
+                {form.emergencyContacts.map((c, i) => {
+                  const update = (patch: Partial<EmergencyContact>) =>
+                    set("emergencyContacts", form.emergencyContacts.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+                  return (
+                    <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                      <Input
+                        placeholder={t("employees.contactName")}
+                        aria-label={t("employees.contactName")}
+                        value={c.name}
+                        onChange={(e) => update({ name: e.target.value })}
+                      />
+                      <Input
+                        placeholder={t("employees.relationship")}
+                        aria-label={t("employees.relationship")}
+                        value={c.relationship}
+                        onChange={(e) => update({ relationship: e.target.value })}
+                      />
+                      <Input
+                        type="tel"
+                        placeholder={t("employees.phone")}
+                        aria-label={t("employees.phone")}
+                        value={c.phone}
+                        onChange={(e) => update({ phone: e.target.value })}
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => set("emergencyContacts", form.emergencyContacts.filter((_, j) => j !== i))}
+                        aria-label={t("employees.remove")}
+                      >
+                        <X />
+                      </Button>
+                    </div>
+                  );
+                })}
+              </div>
+            </fieldset>
+            <div role="tabpanel" aria-hidden={dialogTab !== "documents"} className={`col-start-1 row-start-1 grid content-start gap-4 ${dialogTab === "documents" ? "" : "invisible"}`}>
+              <div className="grid gap-2">
+                <Label>{t("employees.documents")}</Label>
+                <ul className="grid gap-1 text-sm">
+                  {form.documents.map((d) => (
+                    <li key={d.key} className="flex items-center gap-2">
+                      <Badge variant="secondary" className="shrink-0">{t(`employees.doc_${d.type}`)}</Badge>
+                      <span className="min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>
+                      <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => openDocument(d)} aria-label={t("employees.open")}>
+                        <ExternalLink />
+                      </Button>
+                      {!readOnly && (
+                        <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0"
+                        onClick={() => set("documents", form.documents.filter((x) => x.key !== d.key))}
+                        aria-label={t("employees.remove")}
+                      >
+                        <X />
+                      </Button>
+                      )}
+                    </li>
+                  ))}
+                  {pending.map((p, i) => (
+                    <li key={`${p.file.name}-${i}`} className="flex items-center gap-2">
+                      <Badge variant="outline" className="shrink-0">{t(`employees.doc_${p.type}`)}</Badge>
+                      <span className="min-w-0 flex-1 truncate" title={p.file.name}>{p.file.name}</span>
+                      <span className="shrink-0 text-xs text-[var(--text-muted)]">{t("employees.pendingUpload")}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0"
+                        onClick={() => setPending(pending.filter((_, j) => j !== i))}
+                        aria-label={t("employees.remove")}
+                      >
+                        <X />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+                {!readOnly && (
+                <div className="flex items-center gap-2" style={{ flexDirection: "row" }}>
+                  <select
+                    className={selectClass}
+                    style={{ width: "auto" }}
+                    value={newDocType}
+                    onChange={(e) => setNewDocType(e.target.value as EmployeeDocumentType)}
+                    aria-label={t("employees.docType")}
+                  >
+                    {DOC_TYPES.map((d) => (
+                      <option key={d} value={d}>{t(`employees.doc_${d}`)}</option>
+                    ))}
+                  </select>
+                  <Input
+                    className="min-w-0 flex-1"
+                    type="file"
+                    accept="image/*,application/pdf"
+                    multiple
+                    onChange={(e) => {
+                      const files = Array.from(e.target.files ?? []);
+                      setPending((p) => [...p, ...files.map((file) => ({ file, type: newDocType }))]);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+                )}
+              </div>
 
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.active} onChange={(e) => set("active", e.target.checked)} />
-              {t("employees.active")}
-            </label>
-            <div className="grid gap-2">
-              <Label>{t("employees.notes")}</Label>
-              <textarea
-                className="w-full min-h-[70px] rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y"
-                value={form.notes}
-                onChange={(e) => set("notes", e.target.value)}
-              />
+            </div>
+            {editing?.photoKey && (
+              <div role="tabpanel" aria-hidden={dialogTab !== "badge"} className={`col-start-1 row-start-1 grid min-w-0 content-start gap-4 ${dialogTab === "badge" ? "" : "invisible"}`}>
+                <EmployeeBadge employee={editing} active={dialogTab === "badge"} />
+              </div>
+            )}
+            {editing && (
+              <div role="tabpanel" aria-hidden={dialogTab !== "payroll"} className={`col-start-1 row-start-1 grid min-w-0 content-start gap-4 ${dialogTab === "payroll" ? "" : "invisible"}`}>
+                <EmployeePayrollHistory employee={editing} />
+              </div>
+            )}
             </div>
             {error && <p className="text-sm text-[#E48664]">{error}</p>}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowModal(false)}>{t("employees.cancel")}</Button>
-            <Button onClick={handleSave} disabled={saving || !canSave}>
-              {saving ? t("employees.saving") : t("employees.save")}
-            </Button>
+            {readOnly ? (
+              <>
+                <Button variant="outline" onClick={() => setShowModal(false)}>{t("employees.close")}</Button>
+                <Button onClick={() => setReadOnly(false)}>
+                  <Pencil data-icon="inline-start" />
+                  {t("employees.editItem")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outline" onClick={() => (editing ? openView(editing) : setShowModal(false))}>{t("employees.cancel")}</Button>
+                <Button onClick={handleSave} disabled={saving || !canSave}>
+                  {saving ? t("employees.saving") : t("employees.save")}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
