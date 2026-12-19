@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { X, Printer } from "lucide-react";
-import { PayrollReceipt } from "../lib/dynamodb";
+import { PayrollReceipt, PayrollLineItem } from "../lib/dynamodb";
 import { amountInWords, formatMXN, parseDateStr, round2 } from "../lib/payroll";
 
 function two(n: number): string {
@@ -24,6 +24,32 @@ function DateBlanks({ dateStr }: { dateStr: string }) {
   );
 }
 
+/** "label (especificar):" cell. One line: the description. Several lines: a small table of description and amount. */
+function SpecifyCell({ label, items, note }: { label: string; items?: PayrollLineItem[]; note: string }) {
+  const used = (items ?? []).filter((i) => i.amount > 0);
+  if (used.length < 2) {
+    return (
+      <>
+        {label}: <span className="pr-u desc">{used[0]?.note || note || "\u00A0"}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      {label}:
+      <table className="pr-sub">
+        <tbody>
+          {used.map((i, n) => (
+            <tr key={n}>
+              <td>{i.note}</td>
+              <td>{formatMXN(i.amount)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
+  );
+}
 /** One "Recibo de pago de salarios" page, laid out like the Coral template. */
 function ReceiptView({ r }: { r: PayrollReceipt }) {
   const extraPay = r.extraPay ?? 0;
@@ -71,13 +97,13 @@ function ReceiptView({ r }: { r: PayrollReceipt }) {
             <td>{amount(extraPay)}</td>
           </tr>
           <tr>
-            <td>Otros pagos (especificar): <span className="pr-u desc">{r.otherPay > 0 ? r.otherPayNote : "\u00A0"}</span></td>
-            <td>{amount(r.otherPay)}</td>
+            <td><SpecifyCell label="Otros pagos (especificar)" items={r.otherPayItems} note={r.otherPay > 0 ? r.otherPayNote : ""} /></td>
+            <td className="pr-bottom" style={{ verticalAlign: "bottom" }}>{amount(r.otherPay)}</td>
           </tr>
           <tr><td>Total de percepciones (bruto)</td><td>{amount(gross)}</td></tr>
           <tr>
-            <td>Descuentos (especificar): <span className="pr-u desc">{r.deductions > 0 ? r.deductionsNote : "\u00A0"}</span></td>
-            <td>{amount(r.deductions)}</td>
+            <td><SpecifyCell label="Descuentos (especificar)" items={r.deductionItems} note={r.deductions > 0 ? r.deductionsNote : ""} /></td>
+            <td className="pr-bottom" style={{ verticalAlign: "bottom" }}>{amount(r.deductions)}</td>
           </tr>
           <tr className="pr-total"><td>TOTAL EFECTIVAMENTE RECIBIDO (NETO)</td><td>{amount(r.net)}</td></tr>
         </tbody>

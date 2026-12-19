@@ -31,6 +31,7 @@ import { MEXICO_BANKS, emptyBankAccount, bankFromClabe, bankAccountError } from 
 import { getMissingDocuments } from "../lib/employeeDocs";
 import { EmployeeDocumentsViewer } from "./EmployeeDocumentsViewer";
 import { EmployeePayrollDialog } from "./EmployeePayrollDialog";
+import { EmployeePhotoField } from "./EmployeePhotoField";
 
 const DOC_TYPES: EmployeeDocumentType[] = [
   "actaNacimiento",
@@ -88,6 +89,7 @@ export function EmployeesPage() {
   const [editing, setEditing] = useState<Employee | null>(null);
   const [form, setForm] = useState<EmployeeInput>(emptyForm());
   const [pending, setPending] = useState<PendingDoc[]>([]);
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null);
   const [newDocType, setNewDocType] = useState<EmployeeDocumentType>("ine");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -115,6 +117,7 @@ export function EmployeesPage() {
     setEditing(null);
     setForm(emptyForm());
     setPending([]);
+    setPendingPhoto(null);
     setError("");
     setShowModal(true);
   }
@@ -126,6 +129,7 @@ export function EmployeesPage() {
     void _createdAt;
     setForm({ ...rest, documents: [...(e.documents ?? [])] });
     setPending([]);
+    setPendingPhoto(null);
     setError("");
     setShowModal(true);
   }
@@ -173,7 +177,7 @@ export function EmployeesPage() {
       } else {
         saved = await createEmployee(payload);
       }
-      if (pending.length > 0) {
+      if (pending.length > 0 || pendingPhoto) {
         const uploaded: EmployeeDocument[] = [];
         for (const p of pending) {
           const key = await uploadEmployeeDocument(saved.id, p.file);
@@ -185,7 +189,8 @@ export function EmployeesPage() {
             uploadedAt: new Date().toISOString(),
           });
         }
-        await updateEmployee({ ...saved, documents: [...saved.documents, ...uploaded] });
+        const photoKey = pendingPhoto ? await uploadEmployeeDocument(saved.id, pendingPhoto) : saved.photoKey;
+        await updateEmployee({ ...saved, photoKey, documents: [...saved.documents, ...uploaded] });
       }
       setShowModal(false);
       await load();
@@ -460,78 +465,90 @@ export function EmployeesPage() {
             <DialogTitle>{editing ? t("employees.editItem") : t("employees.addItem")}</DialogTitle>
           </DialogHeader>
           <div className="grid min-w-0 gap-4 py-2 [&_.grid>*]:min-w-0">
-            <div className="grid grid-cols-3 gap-4">
-              <div className="grid content-start gap-2">
-                <Label>{t("employees.fullName")}</Label>
-                <Input value={form.fullName} onChange={(e) => set("fullName", e.target.value)} />
+            <div className="grid items-start gap-4 sm:grid-cols-[9rem_minmax(0,1fr)]">
+              <EmployeePhotoField
+                photoKey={form.photoKey}
+                pendingFile={pendingPhoto}
+                onChange={(file) => {
+                  setPendingPhoto(file);
+                  if (!file) set("photoKey", undefined);
+                }}
+              />
+              <div className="grid min-w-0 content-start gap-4">
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.fullName")}</Label>
+                    <Input value={form.fullName} onChange={(e) => set("fullName", e.target.value)} />
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.position")}</Label>
+                    <Input value={form.position} onChange={(e) => set("position", e.target.value)} />
+                  </div>
+                  <div className="grid content-start gap-2">
+                    <Label>{t("employees.employeeNumber")}</Label>
+                    <Input
+                      value={employeeNumber}
+                      onChange={(e) => set("employeeNumber", e.target.value.replace(/\D/g, "").slice(0, 4))}
+                      inputMode="numeric"
+                      maxLength={4}
+                      placeholder="0000"
+                      aria-invalid={employeeNumberFormatError || employeeNumberTaken}
+                    />
+                    {(employeeNumberFormatError || employeeNumberTaken) && (
+                      <p className="text-xs text-destructive">
+                        {employeeNumberTaken ? t("employees.employeeNumberTaken") : t("employees.employeeNumberInvalid")}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="grid grid-cols-3 gap-4">
+                  <div className="grid gap-2">
+                    <Label>{t("employees.weeklySalary")}</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={form.weeklySalary}
+                      onChange={(e) => set("weeklySalary", num(e.target.value))}
+                    />
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t("employees.paymentMethod")}</Label>
+                    <select
+                      className={selectClass}
+                      value={form.paymentMethod}
+                      onChange={(e) => set("paymentMethod", e.target.value as Employee["paymentMethod"])}
+                    >
+                      <option value="cash">{t("employees.pay_cash")}</option>
+                      <option value="transfer">{t("employees.pay_transfer")}</option>
+                    </select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label>{t("employees.hireDate")}</Label>
+                    <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
+                  </div>
+                </div>
+                <div className="grid gap-2">
+                  <Label>{t("employees.bankAccount")} (CLABE)</Label>
+                  <div className="grid grid-cols-2 gap-4">
+                    <select className={selectClass} aria-label={t("employees.bank")} value={bank.bank} onChange={(e) => setBank({ bank: e.target.value })}>
+                      <option value="">{t("employees.bankSelect")}</option>
+                      {MEXICO_BANKS.map((b) => (
+                        <option key={b.prefix} value={b.prefix}>{b.name}</option>
+                      ))}
+                    </select>
+                    <Input
+                      inputMode="numeric"
+                      aria-label={t("employees.bankNumber")}
+                      maxLength={18}
+                      placeholder={t("employees.clabePlaceholder")}
+                      value={bank.number}
+                      onChange={(e) => setBank({ number: e.target.value })}
+                    />
+                  </div>
+                  {bankError && <p className="text-sm text-destructive">{t(`employees.${bankError}`)}</p>}
+                </div>
               </div>
-              <div className="grid content-start gap-2">
-                <Label>{t("employees.position")}</Label>
-                <Input value={form.position} onChange={(e) => set("position", e.target.value)} />
-              </div>
-              <div className="grid content-start gap-2">
-                <Label>{t("employees.employeeNumber")}</Label>
-                <Input
-                  value={employeeNumber}
-                  onChange={(e) => set("employeeNumber", e.target.value.replace(/\D/g, "").slice(0, 4))}
-                  inputMode="numeric"
-                  maxLength={4}
-                  placeholder="0000"
-                  aria-invalid={employeeNumberFormatError || employeeNumberTaken}
-                />
-                {(employeeNumberFormatError || employeeNumberTaken) && (
-                  <p className="text-xs text-destructive">
-                    {employeeNumberTaken ? t("employees.employeeNumberTaken") : t("employees.employeeNumberInvalid")}
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="grid grid-cols-3 gap-4">
-              <div className="grid gap-2">
-                <Label>{t("employees.weeklySalary")}</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={form.weeklySalary}
-                  onChange={(e) => set("weeklySalary", num(e.target.value))}
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label>{t("employees.paymentMethod")}</Label>
-                <select
-                  className={selectClass}
-                  value={form.paymentMethod}
-                  onChange={(e) => set("paymentMethod", e.target.value as Employee["paymentMethod"])}
-                >
-                  <option value="cash">{t("employees.pay_cash")}</option>
-                  <option value="transfer">{t("employees.pay_transfer")}</option>
-                </select>
-              </div>
-              <div className="grid gap-2">
-                <Label>{t("employees.hireDate")}</Label>
-                <Input type="date" value={form.hireDate} onChange={(e) => set("hireDate", e.target.value)} />
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label>{t("employees.bankAccount")} (CLABE)</Label>
-              <div className="grid grid-cols-2 gap-4">
-                <select className={selectClass} aria-label={t("employees.bank")} value={bank.bank} onChange={(e) => setBank({ bank: e.target.value })}>
-                  <option value="">{t("employees.bankSelect")}</option>
-                  {MEXICO_BANKS.map((b) => (
-                    <option key={b.prefix} value={b.prefix}>{b.name}</option>
-                  ))}
-                </select>
-                <Input
-                  inputMode="numeric"
-                  aria-label={t("employees.bankNumber")}
-                  maxLength={18}
-                  placeholder={t("employees.clabePlaceholder")}
-                  value={bank.number}
-                  onChange={(e) => setBank({ number: e.target.value })}
-                />
-              </div>
-              {bankError && <p className="text-sm text-destructive">{t(`employees.${bankError}`)}</p>}
             </div>
             <div className="grid grid-cols-3 gap-4">
               <div className="grid gap-2">

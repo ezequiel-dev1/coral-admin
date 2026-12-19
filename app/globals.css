@@ -669,6 +669,10 @@
 .pr-table th{background:#e6f0f2;font-weight:700}
 .pr-table td .pr-u{min-width:150px;text-align:center}
 .pr-table td .pr-u.desc{min-width:170px;text-align:left}
+.pr-table td.pr-bottom{vertical-align:bottom}
+.pr-table .pr-sub{width:100%;border-collapse:collapse;margin:3px 0 2px;font-size:13px}
+.pr-table .pr-sub td{border:1px solid #666;padding:1px 6px;width:auto;height:auto}
+.pr-table .pr-sub td:last-child{width:96px;text-align:right;white-space:nowrap}
 .pr-table tr.pr-total td{background:#e6f0f2;font-weight:700}
 .pr-pay{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;margin:0 0 8px}
 .pr-box{display:inline-block;width:13px;height:13px;border:1px solid #262626;margin:0 5px -1px 0;text-align:center;line-height:11px;font-size:11px;font-weight:700}

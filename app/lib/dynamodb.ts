@@ -1644,6 +1644,8 @@ export type Employee = {
   active: boolean;
   notes: string;
   documents: EmployeeDocument[];
+  /** S3 key of the ID-badge photo. */
+  photoKey?: string;
 };
 
 
@@ -1769,15 +1771,21 @@ export type PayrollReceipt = {
   otherPay: number;
   /** Required whenever `otherPay` > 0. */
   otherPayNote: string;
+  /** Itemised "Otros pagos"; `otherPay` is their sum and `otherPayNote` their joined descriptions. */
+  otherPayItems?: PayrollLineItem[];
   /** "Descuentos": advances, absences, loans... subtracted from the pay. */
   deductions: number;
   /** Required whenever `deductions` > 0. */
   deductionsNote: string;
+  /** Itemised "Descuentos"; `deductions` is their sum and `deductionsNote` their joined descriptions. */
+  deductionItems?: PayrollLineItem[];
   net: number;
   printedAt?: string;
   updatedAt: string;
 };
 
+/** One amount with its required description. */
+export type PayrollLineItem = { amount: number; note: string };
 export type PayrollReceiptInput = Omit<PayrollReceipt, "id" | "updatedAt" | "printedAt">;
 
 export function payrollReceiptId(employeeId: string, weekStart: string, weekEnd: string): string {

@@ -6,12 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
-import { Printer, Save, ChevronLeft, ChevronRight } from "lucide-react";
+import { Printer, Save, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import {
   Employee,
   PayrollReceipt,
   PayrollReceiptInput,
   ReceiptPayMethod,
+  PayrollLineItem,
   getPayrollReceipt,
   savePayrollReceipt,
   markPayrollReceiptsPrinted,
@@ -36,13 +37,30 @@ type Values = {
   restDaysPaid: string;
   paymentMethod: ReceiptPayMethod;
   paymentMethodOther: string;
-  otherPay: string;
-  otherPayNote: string;
-  deductions: string;
-  deductionsNote: string;
+  otherPay: Row[];
+  deductions: Row[];
 };
-
-const EMPTY: Values = { extraHours: "", daysWorked: "", restDaysPaid: "0", paymentMethod: "cash", paymentMethodOther: "", otherPay: "", otherPayNote: "", deductions: "", deductionsNote: "" };
+/** One amount + description line under Otros Pagos or Descuentos. */
+type Row = { amount: string; note: string };
+const emptyRow = (): Row => ({ amount: "", note: "" });
+const EMPTY: Values = { extraHours: "", daysWorked: "", restDaysPaid: "0", paymentMethod: "cash", paymentMethodOther: "", otherPay: [emptyRow()], deductions: [emptyRow()] };
+/** Rows to edit for a saved receipt: the itemised list, or the single legacy amount + note. */
+function rowsFrom(items: PayrollLineItem[] | undefined, total: number, note: string): Row[] {
+  if (items?.length) return items.map((i) => ({ amount: String(i.amount), note: i.note }));
+  return total > 0 ? [{ amount: String(total), note }] : [emptyRow()];
+}
+/** Rows that carry data, as saved line items. */
+function itemsOf(rows: Row[]): PayrollLineItem[] {
+  return rows
+    .map((r) => ({ amount: amount(r.amount), note: r.note.trim() }))
+    .filter((i) => i.amount > 0 || i.note);
+}
+/** Single text for the printed receipt: the description, or "desc ($amount)" per line when there are several. */
+function joinNotes(items: PayrollLineItem[]): string {
+  const used = items.filter((i) => i.amount > 0);
+  if (used.length <= 1) return used[0]?.note ?? "";
+  return used.map((i) => `${i.note} (${formatMXN(i.amount)})`).join("; ");
+}
 
 function amount(v: string): number {
   const n = parseFloat(v);
@@ -95,10 +113,8 @@ export function EmployeePayrollDialog({
                 restDaysPaid: String(r.restDaysPaid ?? 0),
                 paymentMethod: r.paymentMethod,
                 paymentMethodOther: r.paymentMethodOther ?? "",
-                otherPay: r.otherPay ? String(r.otherPay) : "",
-                otherPayNote: r.otherPayNote ?? "",
-                deductions: r.deductions ? String(r.deductions) : "",
-                deductionsNote: r.deductionsNote ?? "",
+                otherPay: rowsFrom(r.otherPayItems, r.otherPay, r.otherPayNote ?? ""),
+                deductions: rowsFrom(r.deductionItems, r.deductions, r.deductionsNote ?? ""),
               }
             : { ...EMPTY, paymentMethod: employeeMethod }
         );
@@ -111,13 +127,15 @@ export function EmployeePayrollDialog({
     };
   }, [employeeId, weekStart, weekEnd, employeeSalary, employeeMethod]);
 
-  const otherPay = amount(values.otherPay);
-  const deductions = amount(values.deductions);
+  const otherPayItems = itemsOf(values.otherPay);
+  const deductionItems = itemsOf(values.deductions);
+  const otherPay = round2(otherPayItems.reduce((sum, i) => sum + i.amount, 0));
+  const deductions = round2(deductionItems.reduce((sum, i) => sum + i.amount, 0));
   const extraHours = amount(values.extraHours);
   const extraPay = round2((salary / 40) * 2 * extraHours);
   const net = Math.max(0, round2(salary + extraPay + otherPay - deductions));
-  const otherPayMissing = otherPay > 0 && values.otherPayNote.trim() === "";
-  const deductionsMissing = deductions > 0 && values.deductionsNote.trim() === "";
+  const otherPayMissing = otherPayItems.some((i) => i.amount > 0 && !i.note);
+  const deductionsMissing = deductionItems.some((i) => i.amount > 0 && !i.note);
   const ready = loadedFor === loadKey && !!employee;
   const methodMissing = values.paymentMethod === "other" && values.paymentMethodOther.trim() === "";
   const invalid = otherPayMissing || deductionsMissing || methodMissing;
@@ -146,9 +164,11 @@ export function EmployeePayrollDialog({
       daysWorked,
       restDaysPaid: Math.min(7, amount(values.restDaysPaid)),
       otherPay,
-      otherPayNote: otherPay > 0 ? values.otherPayNote.trim() : "",
+      otherPayNote: joinNotes(otherPayItems),
+      otherPayItems,
       deductions,
-      deductionsNote: deductions > 0 ? values.deductionsNote.trim() : "",
+      deductionsNote: joinNotes(deductionItems),
+      deductionItems,
       net,
     };
   }
@@ -205,6 +225,56 @@ export function EmployeePayrollDialog({
   }
 
   const numClass = "text-right";
+  function renderRows(field: "otherPay" | "deductions", label: string, missing: boolean) {
+    const rows = values[field];
+    const update = (i: number, patch: Partial<Row>) => set({ [field]: rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
+    return (
+      <fieldset className="grid gap-2 rounded-lg border border-[var(--line)] p-3">
+        <legend className="px-1 text-sm font-medium">{label}</legend>
+        {rows.map((row, i) => (
+          <div key={i} className="grid grid-cols-[130px_minmax(0,1fr)_auto] items-center gap-2">
+            <Input
+              type="number"
+              min={0}
+              step="0.01"
+              className={numClass}
+              placeholder="0.00"
+              aria-label={label}
+              value={row.amount}
+              onChange={(e) => update(i, { amount: e.target.value })}
+            />
+            <Input
+              placeholder={t("employees.descriptionRequired")}
+              aria-label={t("employees.description")}
+              aria-invalid={touched && missing && amount(row.amount) > 0 && row.note.trim() === ""}
+              value={row.note}
+              onChange={(e) => update(i, { note: e.target.value })}
+            />
+            {rows.length > 1 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t("employees.remove")}
+                onClick={() => set({ [field]: rows.filter((_, j) => j !== i) })}
+              >
+                <X />
+              </Button>
+            ) : (
+              <span className="size-7" />
+            )}
+          </div>
+        ))}
+        {touched && missing && <p className="text-xs text-[#E48664]">{t("employees.descriptionNeeded")}</p>}
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={() => set({ [field]: [...rows, emptyRow()] })}>
+            <Plus data-icon="inline-start" />
+            {t("employees.addRow")}
+          </Button>
+        </div>
+      </fieldset>
+    );
+  }
 
   return (
     <>
@@ -330,54 +400,8 @@ export function EmployeePayrollDialog({
               </div>
             )}
 
-            <fieldset className="grid gap-2 rounded-lg border border-[var(--line)] p-3">
-              <legend className="px-1 text-sm font-medium">{t("employees.otherPay")}</legend>
-              <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  className={numClass}
-                  placeholder="0.00"
-                  aria-label={t("employees.otherPay")}
-                  value={values.otherPay}
-                  onChange={(e) => set({ otherPay: e.target.value })}
-                />
-                <Input
-                  placeholder={t("employees.descriptionRequired")}
-                  aria-label={t("employees.description")}
-                  aria-invalid={touched && otherPayMissing}
-                  value={values.otherPayNote}
-                  onChange={(e) => set({ otherPayNote: e.target.value })}
-                />
-              </div>
-              {touched && otherPayMissing && <p className="text-xs text-[#E48664]">{t("employees.descriptionNeeded")}</p>}
-            </fieldset>
-
-            <fieldset className="grid gap-2 rounded-lg border border-[var(--line)] p-3">
-              <legend className="px-1 text-sm font-medium">{t("employees.deductionsLabel")}</legend>
-              <div className="grid grid-cols-[130px_minmax(0,1fr)] gap-2">
-                <Input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  className={numClass}
-                  placeholder="0.00"
-                  aria-label={t("employees.deductionsLabel")}
-                  value={values.deductions}
-                  onChange={(e) => set({ deductions: e.target.value })}
-                />
-                <Input
-                  placeholder={t("employees.descriptionRequired")}
-                  aria-label={t("employees.description")}
-                  aria-invalid={touched && deductionsMissing}
-                  value={values.deductionsNote}
-                  onChange={(e) => set({ deductionsNote: e.target.value })}
-                />
-              </div>
-              {touched && deductionsMissing && <p className="text-xs text-[#E48664]">{t("employees.descriptionNeeded")}</p>}
-            </fieldset>
-
+            {renderRows("otherPay", t("employees.otherPay"), otherPayMissing)}
+            {renderRows("deductions", t("employees.deductionsLabel"), deductionsMissing)}
             <div className="flex items-center justify-between rounded-lg bg-[var(--table-head)] px-3 py-2">
               <span className="font-semibold">{t("employees.net")}</span>
               <span className="text-lg font-semibold">{formatMXN(net)}</span>
