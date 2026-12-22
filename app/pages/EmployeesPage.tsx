@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { AlertTriangle, Plus, Pencil, Paperclip, Banknote, Eye, ExternalLink, X } from "lucide-react";
+import { AlertTriangle, Plus, Pencil, Banknote, Eye, X } from "lucide-react";
 import {
   fetchEmployees,
   createEmployee,
@@ -26,7 +26,7 @@ import {
   EmployeeDocumentType,
   EmergencyContact,
 } from "../lib/dynamodb";
-import { uploadEmployeeDocument, getObjectUrl } from "../lib/receipts";
+import { uploadEmployeeDocument } from "../lib/receipts";
 import { formatMXN, toDateStr } from "../lib/payroll";
 import { MEXICO_BANKS, emptyBankAccount, bankFromClabe, bankAccountError } from "../lib/bankAccount";
 import { getMissingDocuments } from "../lib/employeeDocs";
@@ -107,7 +107,6 @@ export function EmployeesPage() {
   const [newDocType, setNewDocType] = useState<EmployeeDocumentType>("ine");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [viewing, setViewing] = useState<Employee | null>(null);
   const [missingFor, setMissingFor] = useState<Employee | null>(null);
   const [showAllMissing, setShowAllMissing] = useState(false);
   const [mobileSearch, setMobileSearch] = useState("");
@@ -138,7 +137,7 @@ export function EmployeesPage() {
     setShowModal(true);
   }
 
-  function openView(e: Employee) {
+  function openView(e: Employee, tab: EmployeeTab = "general") {
     setReadOnly(true);
     setEditing(e);
     const { id: _id, createdAt: _createdAt, ...rest } = e;
@@ -148,7 +147,7 @@ export function EmployeesPage() {
     setPending([]);
     setPendingPhoto(null);
     setError("");
-    setDialogTab("general");
+    setDialogTab(tab);
     setShowModal(true);
   }
 
@@ -221,14 +220,6 @@ export function EmployeesPage() {
 
   }
 
-  async function openDocument(doc: EmployeeDocument) {
-    try {
-      window.open(await getObjectUrl(doc.key), "_blank", "noopener");
-    } catch (err) {
-      console.error("Failed to open document:", err);
-    }
-  }
-
   const columns: ColumnDef<Employee, unknown>[] = useMemo(
     () => [
       {
@@ -270,37 +261,20 @@ export function EmployeesPage() {
       {
         id: "documents",
         header: t("employees.documents"),
-        size: 110,
+        size: 180,
         cell: ({ row }) => {
-          const count = row.original.documents?.length ?? 0;
           const missing = getMissingDocuments(row.original);
+          if (missing.length === 0) return <span className="text-[var(--text-muted)]">{t("employees.allDocsValid")}</span>;
           return (
-            <span className="inline-flex items-center gap-1">
-              <Paperclip size={14} />
-              {count}
-              {missing.length > 0 && (
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-0.5 text-amber-600 hover:text-amber-700 cursor-pointer"
-                  onClick={() => setMissingFor(row.original)}
-                  aria-label={t("employees.missingDocs")}
-                  title={t("employees.missingDocs")}
-                >
-                  <AlertTriangle size={14} />
-                  {missing.length}
-                </button>
-              )}
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                disabled={count === 0}
-                onClick={() => setViewing(row.original)}
-                aria-label={t("employees.viewDocuments")}
-                title={t("employees.viewDocuments")}
-              >
-                <Eye />
-              </Button>
-            </span>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-amber-600 hover:text-amber-700 cursor-pointer"
+              onClick={() => setMissingFor(row.original)}
+              title={t("employees.missingDocs")}
+            >
+              <AlertTriangle size={14} />
+              {t(missing.length === 1 ? "employees.missingDocsCountOne" : "employees.missingDocsCount", { count: String(missing.length) })}
+            </button>
           );
         },
       },
@@ -374,7 +348,6 @@ export function EmployeesPage() {
         ) : (
           <div className="employees-mobile-cards">
             {mobileEmployees.map((employee) => {
-              const documentCount = employee.documents?.length ?? 0;
               const missingDocs = getMissingDocuments(employee);
               return (
                 <article key={employee.id} className="employee-mobile-card">
@@ -392,7 +365,9 @@ export function EmployeesPage() {
                     <div><dt>{t("employees.weeklySalary")}</dt><dd>{formatMXN(employee.weeklySalary)}</dd></div>
                     <div><dt>{t("employees.paymentMethod")}</dt><dd>{t(`employees.pay_${employee.paymentMethod}`)}</dd></div>
                     <div><dt>{t("employees.phone")}</dt><dd>{employee.phone || "—"}</dd></div>
-                    <div><dt>{t("employees.documents")}</dt><dd>{documentCount}</dd></div>
+                    {missingDocs.length === 0 && (
+                      <div className="text-[var(--text-muted)]"><dd>{t("employees.allDocsValid")}</dd></div>
+                    )}
                     {missingDocs.length > 0 && (
                       <div
                         className="text-amber-600 cursor-pointer"
@@ -401,16 +376,11 @@ export function EmployeesPage() {
                         onClick={() => setMissingFor(employee)}
                         onKeyDown={(e) => e.key === "Enter" && setMissingFor(employee)}
                       >
-                        <dt>{t("employees.missingDocs")}</dt>
-                        <dd>{missingDocs.length}</dd>
+                        <dd>{t(missingDocs.length === 1 ? "employees.missingDocsCountOne" : "employees.missingDocsCount", { count: String(missingDocs.length) })}</dd>
                       </div>
                     )}
                   </dl>
                   <div className="employee-mobile-actions">
-                    <Button variant="outline" disabled={documentCount === 0} onClick={() => setViewing(employee)}>
-                      <Eye data-icon="inline-start" />
-                      {t("employees.viewDocuments")}
-                    </Button>
                     <Button variant="outline" onClick={() => openView(employee)}>
                       <Eye data-icon="inline-start" />
                       {t("employees.viewItem")}
@@ -424,7 +394,6 @@ export function EmployeesPage() {
       </section>
 
 
-      <EmployeeDocumentsViewer employee={viewing} onClose={() => setViewing(null)} />
 
 
       <Dialog open={!!missingFor} onOpenChange={(o) => !o && setMissingFor(null)}>
@@ -699,29 +668,12 @@ export function EmployeesPage() {
               </div>
             </fieldset>
             <div role="tabpanel" aria-hidden={dialogTab !== "documents"} className={`col-start-1 row-start-1 grid content-start gap-4 ${dialogTab === "documents" ? "" : "invisible"}`}>
+              {form.documents.length > 0 && (
+                <EmployeeDocumentsViewer documents={form.documents} active={showModal && dialogTab === "documents"} />
+              )}
               <div className="grid gap-2">
                 <Label>{t("employees.documents")}</Label>
                 <ul className="grid gap-1 text-sm">
-                  {form.documents.map((d) => (
-                    <li key={d.key} className="flex items-center gap-2">
-                      <Badge variant="secondary" className="shrink-0">{t(`employees.doc_${d.type}`)}</Badge>
-                      <span className="min-w-0 flex-1 truncate" title={d.name}>{d.name}</span>
-                      <Button variant="ghost" size="icon-sm" className="shrink-0" onClick={() => openDocument(d)} aria-label={t("employees.open")}>
-                        <ExternalLink />
-                      </Button>
-                      {!readOnly && (
-                        <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        className="shrink-0"
-                        onClick={() => set("documents", form.documents.filter((x) => x.key !== d.key))}
-                        aria-label={t("employees.remove")}
-                      >
-                        <X />
-                      </Button>
-                      )}
-                    </li>
-                  ))}
                   {pending.map((p, i) => (
                     <li key={`${p.file.name}-${i}`} className="flex items-center gap-2">
                       <Badge variant="outline" className="shrink-0">{t(`employees.doc_${p.type}`)}</Badge>
