@@ -161,11 +161,17 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
   useEffect(() => {
     try {
       const raw = localStorage.getItem(sizingKey);
-      setColumnSizing(raw ? JSON.parse(raw) : {});
+      const saved: ColumnSizingState = raw ? JSON.parse(raw) : {};
+      for (const c of columns) {
+        const id = c.id ?? (c as { accessorKey?: string }).accessorKey;
+        if (id && c.enableResizing === false) delete saved[id];
+      }
+      setColumnSizing(saved);
     } catch {
       setColumnSizing({});
     }
     setSizingLoaded(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sizingKey]);
 
   // Persist widths on change
@@ -190,6 +196,8 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
     [columns]
   );
 
+  // With fixed-width columns, the last column takes the spare room so the fixed ones keep their exact width.
+  const hasFixedColumns = columns.some((c) => c.enableResizing === false);
   const table = useReactTable({
     data,
     columns: gridColumns,
@@ -209,6 +217,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
     },
   });
 
+  const lastColumnId = table.getVisibleLeafColumns().at(-1)?.id;
   const filteredRows = table.getFilteredRowModel().rows.map((r) => r.original);
 
   return (
@@ -240,7 +249,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
                     <th
                       key={header.id}
                       className="px-3 py-1 text-left font-semibold text-sm border-b border-r border-[var(--line)] whitespace-nowrap select-none relative"
-                      style={{ width: header.getSize() }}
+                      style={{ width: hasFixedColumns && header.column.id === lastColumnId ? undefined : header.getSize() }}
                     >
                       {header.isPlaceholder ? null : (
                         <div className="flex flex-col gap-1">
@@ -302,7 +311,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
                     <td
                       key={cell.id}
                       className="px-3 py-1.5 border-r border-[var(--line)] align-middle overflow-hidden text-ellipsis"
-                      style={{ width: cell.column.getSize() }}
+                      style={{ width: hasFixedColumns && cell.column.id === lastColumnId ? undefined : cell.column.getSize() }}
                     >
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </td>

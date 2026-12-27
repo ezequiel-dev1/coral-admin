@@ -167,7 +167,10 @@ export type MenuItem = {
   description: string;
   /** English-language menu description. The existing `description` remains Spanish. */
   englishDescription?: string;
+  /** Display name of the category, copied from the MenuCategory so POS, Uber and tickets keep working. */
   category: string;
+  /** Foreign key to MenuCategory.id. Empty on dishes created before categories became a list. */
+  categoryId?: string;
   price: string;
   available: boolean;
   imageKey: string;
@@ -240,7 +243,7 @@ export async function updateMenuItem(id: string, item: MenuItemInput): Promise<v
     new UpdateCommand({
       TableName: TABLES.menuItems,
       Key: { id },
-      UpdateExpression: "SET #n = :name, englishName = :englishName, description = :description, englishDescription = :englishDescription, category = :category, price = :price, available = :available, imageKey = :imageKey, notes = :notes, #o = :order, ingredientIds = :ingredientIds, modifierGroups = :modifierGroups, selectionOptions = :selectionOptions, platformPrice = :platformPrice",
+      UpdateExpression: "SET #n = :name, englishName = :englishName, description = :description, englishDescription = :englishDescription, category = :category, categoryId = :categoryId, price = :price, available = :available, imageKey = :imageKey, notes = :notes, #o = :order, ingredientIds = :ingredientIds, modifierGroups = :modifierGroups, selectionOptions = :selectionOptions, platformPrice = :platformPrice",
       ExpressionAttributeNames: { "#n": "name", "#o": "order" },
       ExpressionAttributeValues: {
         ":name": item.name,
@@ -248,6 +251,7 @@ export async function updateMenuItem(id: string, item: MenuItemInput): Promise<v
         ":description": item.description,
         ":englishDescription": item.englishDescription?.trim() ?? "",
         ":category": item.category,
+        ":categoryId": item.categoryId ?? "",
         ":price": item.price,
         ":available": item.available,
         ":imageKey": item.imageKey,
@@ -423,6 +427,92 @@ export async function deleteMenuIngredient(id: string): Promise<void> {
   );
 }
 
+// --- Menu Categories ---
+export type MenuCategory = {
+  id: string;
+  name: string;
+  /** Position in lists and menus (lower first). */
+  order: number;
+  /** False for categories like Combos and Drinks, whose dishes need no recipe. Missing means true. */
+  requiresRecipe?: boolean;
+};
+export type MenuCategoryInput = Omit<MenuCategory, "id">;
+const byCategoryOrder = (a: MenuCategory, b: MenuCategory) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name);
+export async function fetchMenuCategories({ allowCache = true }: FetchOptions = {}): Promise<MenuCategory[]> {
+  try {
+    const result = await (await getClient()).send(new ScanCommand({ TableName: TABLES.menuCategories }));
+    return cacheValue("menu-categories", (result.Items || []) as MenuCategory[]).sort(byCategoryOrder);
+  } catch (error) {
+    if (!allowCache) throw error;
+    const cached = cachedValue<MenuCategory[]>("menu-categories");
+    if (cached) return cached.sort(byCategoryOrder);
+    throw error;
+  }
+}
+export async function createMenuCategory(input: MenuCategoryInput): Promise<MenuCategory> {
+  const record: MenuCategory = { id: `category-${Date.now()}`, ...input };
+  await (await getClient()).send(new PutCommand({ TableName: TABLES.menuCategories, Item: record }));
+  return record;
+}
+/** Saves the category and copies a changed name onto the dishes that use it. */
+export async function updateMenuCategory(id: string, input: MenuCategoryInput): Promise<void> {
+  const docClient = await getClient();
+  await docClient.send(new PutCommand({ TableName: TABLES.menuCategories, Item: { id, ...input } }));
+  const dishes = await fetchMenuItems({ allowCache: false });
+  await Promise.all(
+    dishes
+      .filter((d) => d.categoryId === id && d.category !== input.name)
+      .map((d) =>
+        docClient.send(
+          new UpdateCommand({
+            TableName: TABLES.menuItems,
+            Key: { id: d.id },
+            UpdateExpression: "SET category = :category",
+            ExpressionAttributeValues: { ":category": input.name },
+          })
+        )
+      )
+  );
+}
+/** Refuses to delete a category that dishes still use. */
+export async function deleteMenuCategory(id: string): Promise<void> {
+  const docClient = await getClient();
+  const dishes = await fetchMenuItems({ allowCache: false });
+  if (dishes.some((d) => d.categoryId === id)) throw new Error("CATEGORY_IN_USE");
+  await docClient.send(new DeleteCommand({ TableName: TABLES.menuCategories, Key: { id } }));
+}
+/**
+ * One-time helper for dishes saved with free-text categories: creates a category for each distinct
+ * name (reusing one with the same name, ignoring case) and links the dishes to it.
+ * Returns how many dishes were linked.
+ */
+export async function importMenuCategoriesFromDishes(): Promise<number> {
+  const docClient = await getClient();
+  const [dishes, existing] = await Promise.all([fetchMenuItems({ allowCache: false }), fetchMenuCategories({ allowCache: false })]);
+  const key = (n: string) => n.trim().toLocaleLowerCase();
+  const byName = new Map(existing.map((c) => [key(c.name), c]));
+  const unlinked = dishes.filter((d) => !d.categoryId && d.category?.trim());
+  let order = existing.reduce((m, c) => Math.max(m, c.order ?? 0), 0);
+  for (const d of unlinked) {
+    if (byName.has(key(d.category))) continue;
+    order += 1;
+    byName.set(key(d.category), await createMenuCategory({ name: d.category.trim(), order, requiresRecipe: true }));
+  }
+  await Promise.all(
+    unlinked.map((d) => {
+      const c = byName.get(key(d.category))!;
+      return docClient.send(
+        new UpdateCommand({
+          TableName: TABLES.menuItems,
+          Key: { id: d.id },
+          UpdateExpression: "SET categoryId = :categoryId, category = :category",
+          ExpressionAttributeValues: { ":categoryId": c.id, ":category": c.name },
+        })
+      );
+    })
+  );
+  return unlinked.length;
+}
 /** Ingredients used by an item that are currently out of stock (or deleted). */
 export function getUnavailableIngredients(
   item: Pick<MenuItem, "ingredientIds">,

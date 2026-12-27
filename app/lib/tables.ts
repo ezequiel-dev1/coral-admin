@@ -23,6 +23,7 @@ export const TABLES = {
   investments: `${prefix}investments`,
   menuItems: `${prefix}menu-items`,
   menuIngredients: `${prefix}menu-ingredients`,
+  menuCategories: `${prefix}menu-categories`,
   recipes: `${prefix}recipes`,
   ledger: `${prefix}ledger`,
   orders: `${prefix}orders`,

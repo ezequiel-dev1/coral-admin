@@ -10,6 +10,7 @@ import { UBER_FEATURES_ENABLED } from "./lib/features";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MenuItemsPage } from "./pages/MenuItemsPage";
 import { MenuIngredientsPage } from "./pages/MenuIngredientsPage";
+import { MenuCategoriesPage } from "./pages/MenuCategoriesPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
@@ -31,6 +32,7 @@ import {
   LayoutDashboard,
   UtensilsCrossed,
   Carrot,
+  Tags,
   Users,
   Package,
   FileText,
@@ -252,6 +254,7 @@ export function Dashboard() {
     // Items with a group are nested under that group in the sidebar ("Menu", "Reports" or "Management").
     { key: "Menu Items", group: "Menu", administrator: true, manager: true, label: t("nav.menuItems"), icon: Soup, public: false },
     { key: "Menu Ingredients", group: "Menu", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
+    { key: "Menu Categories", group: "Menu", administrator: true, label: t("nav.menuCategories"), icon: Tags, public: false },
     { key: "Recipes", group: "Menu", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
     { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
     { key: "Attendance Device", group: "Management", administrator: true, label: t("nav.attendanceDevice"), icon: Fingerprint, public: false },
@@ -417,6 +420,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Tips" && <TipsReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
+          {isAdministrator && activeTab === "Menu Categories" && <MenuCategoriesPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
           {isAdministrator && activeTab === "Attendance Device" && <AttendanceDevicePage />}

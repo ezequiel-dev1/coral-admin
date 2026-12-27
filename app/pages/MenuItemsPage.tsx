@@ -25,6 +25,8 @@ import { formatPlatformPrice, PLATFORM_MARKUP_PERCENT } from "../lib/pricing";
 import { uberFingerprint } from "../lib/uber-eats-menu";
 import {
   fetchMenuItems,
+  fetchMenuCategories,
+  MenuCategory,
   fetchMenuIngredients,
   getUnavailableIngredients,
   MenuIngredient,
@@ -144,6 +146,7 @@ export function MenuItemsPage() {
   const [showModal, setShowModal] = useState(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
   const [form, setForm] = useState<MenuItemInput>(emptyForm);
+  const [categories, setCategories] = useState<MenuCategory[]>([]);
   const [saving, setSaving] = useState(false);
 
   // Image picker state
@@ -216,10 +219,12 @@ export function MenuItemsPage() {
   async function loadItems() {
     setLoading(true);
     try {
-      const [data, ingredientData] = await Promise.all([
+      const [data, ingredientData, categoryData] = await Promise.all([
         fetchMenuItems(),
         fetchMenuIngredients(),
+        fetchMenuCategories().catch(() => [] as MenuCategory[]),
       ]);
+      setCategories(categoryData);
       setItems(data);
       setIngredients(ingredientData);
     } catch (err) {
@@ -247,6 +252,11 @@ export function MenuItemsPage() {
       description: item.description,
       englishDescription: item.englishDescription ?? "",
       category: item.category,
+      // Dishes saved before categories were a list are matched to a category by name.
+      categoryId:
+        item.categoryId ||
+        categories.find((c) => c.name.trim().toLocaleLowerCase() === item.category?.trim().toLocaleLowerCase())?.id ||
+        "",
       price: item.price,
       available: item.available,
       imageKey: item.imageKey,
@@ -1017,7 +1027,22 @@ export function MenuItemsPage() {
             </div>
             <div className="grid gap-2">
               <Label>{t("menuItems.category")}</Label>
-              <Input value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder={t("menuItems.categoryPlaceholder")} />
+              <select
+                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                value={form.categoryId ?? ""}
+                onChange={(e) => {
+                  const picked = categories.find((c) => c.id === e.target.value);
+                  setForm({ ...form, categoryId: picked?.id ?? "", category: picked?.name ?? "" });
+                }}
+              >
+                <option value="">{t("menuItems.noCategory")}</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+              {!form.categoryId && form.category && (
+                <p className="m-0 text-xs text-[var(--text-muted)]">{t("menuItems.categoryNotInList", { name: form.category })}</p>
+              )}
             </div>
             <div className="grid gap-2">
               <Label>{t("menuItems.description")}</Label>

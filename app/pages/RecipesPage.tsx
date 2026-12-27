@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronRight, ImagePlus, Link2, Link2Off, Minus, Pencil, Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, ImagePlus, Link2, Link2Off, Minus, Pencil, Plus } from "lucide-react";
 import { CoralDataGrid, type ColumnDef } from "@/components/ui/data-grid";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,16 +11,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Label } from "@/components/ui/label";
 import { MenuItemImage } from "./MenuItemsPage";
 import { useTranslation } from "../i18n/LanguageProvider";
 import {
   createMenuIngredient,
   createRecipe,
+  fetchMenuCategories,
   fetchMenuIngredients,
   fetchMenuItems,
   fetchRecipes,
   updateRecipe,
+  type MenuCategory,
   type MenuIngredient,
   type MenuItem,
   type Recipe,
@@ -45,27 +48,29 @@ const parseAmount = (value: string): number => {
   const n = Number(value.trim().replace(",", "."));
   return Number.isFinite(n) ? Math.round(n * 10 ** AMOUNT_DECIMALS) / 10 ** AMOUNT_DECIMALS : NaN;
 };
-/** Grams are whole numbers; kilos and units keep 3 decimals. */
-const formatNumber = (n: number, unit: string): string => (unit === "g" ? String(Math.round(n)) : n.toFixed(AMOUNT_DECIMALS));
+/** Rounds to 3 decimals without padding zeros: 1 -> "1", 0.05 -> "0.05". */
+const trimNumber = (n: number): string => String(Number(n.toFixed(AMOUNT_DECIMALS)));
+/** Grams are whole numbers; kilos and units show decimals only when needed. */
+const formatNumber = (n: number, unit: string): string => (unit === "g" ? String(Math.round(n)) : trimNumber(n));
 const formatAmount = (quantity: number | string | undefined, unit = ""): string =>
   quantity === undefined || quantity === "" ? "" : typeof quantity === "number" ? formatNumber(quantity, unit) : quantity;
-/**
- * Keeps an amount in its natural unit: 1000 Gr or more becomes Kg (1500 Gr -> 1.500 Kg),
- * and under 1 Kg goes back to Gr. Units are only formatted. Empty or invalid text is left alone.
- */
+/** Formats the amount for its unit: whole grams, trimmed decimals for kilos and units. Empty or invalid text is left alone. */
 const settleAmount = (a: { quantity: string; unit: string }): { quantity: string; unit: string } => {
   if (a.quantity.trim() === "") return a;
   const n = Number(a.quantity.trim().replace(",", "."));
   if (!Number.isFinite(n)) return a;
-  if (a.unit === "g") {
-    const grams = Math.round(n);
-    return grams >= 1000 ? { quantity: (grams / 1000).toFixed(AMOUNT_DECIMALS), unit: "kg" } : { quantity: String(grams), unit: "g" };
-  }
-  if (a.unit === "kg") {
-    return n > 0 && n < 1 ? { quantity: String(Math.round(n * 1000)), unit: "g" } : { quantity: n.toFixed(AMOUNT_DECIMALS), unit: "kg" };
-  }
-  return { quantity: n.toFixed(AMOUNT_DECIMALS), unit: a.unit };
+  return { quantity: formatNumber(n, a.unit), unit: a.unit };
 };
+/** Switching between Gr and Kg converts the amount (0.5 Kg -> 500 Gr). */
+const convertAmount = (a: { quantity: string; unit: string }, unit: string): { quantity: string; unit: string } => {
+  const n = Number(a.quantity.trim().replace(",", "."));
+  if (a.quantity.trim() === "" || !Number.isFinite(n)) return { ...a, unit };
+  if (a.unit === "kg" && unit === "g") return { quantity: formatNumber(n * 1000, "g"), unit };
+  if (a.unit === "g" && unit === "kg") return { quantity: formatNumber(n / 1000, "kg"), unit };
+  return settleAmount({ ...a, unit });
+};
+/** Fallback for dishes not yet linked to a category record: these names never need a recipe (ignoring case and accents). */
+const NO_RECIPE_CATEGORIES = ["combo", "combos", "drink", "drinks", "bebida", "bebidas"];
 /** Lowercase without accents, so "camaron" finds "Camarón". */
 const normalize = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase();
 /** Units a recipe amount can be measured in (same codes as ingredient unit types). */
@@ -104,6 +109,9 @@ export function RecipesPage() {
     [draft, setDraft] = useState<Draft>(emptyDraft()),
     /** Item whose amount form is shown in the third column. */
     [active, setActive] = useState<{ kind: keyof Draft; id: string } | null>(null),
+    [categories, setCategories] = useState<MenuCategory[]>([]),
+    [summaryOpen, setSummaryOpen] = useState(true),
+    [missingOpen, setMissingOpen] = useState(false),
     [justSelected, setJustSelected] = useState<string | null>(null),
     [pickerSearch, setPickerSearch] = useState<Record<keyof Draft, string>>({ supplements: "", ingredients: "" }),
     /** "Add on the go" dialog opened from a picker's search row. */
@@ -111,11 +119,13 @@ export function RecipesPage() {
     [quickAddSaving, setQuickAddSaving] = useState(false),
     [quickAddError, setQuickAddError] = useState("");
   const load = async () => {
-    const [r, i, m] = await Promise.all([
+    const [r, i, m, c] = await Promise.all([
       fetchRecipes(),
       fetchMenuIngredients(),
       fetchMenuItems(),
+      fetchMenuCategories().catch(() => [] as MenuCategory[]),
     ]);
+    setCategories(c);
     setRecipes(r);
     setIngredients(i);
     setItems(m);
@@ -138,8 +148,8 @@ export function RecipesPage() {
     if (field === "quantity" && !AMOUNT_PATTERN.test(value)) return;
     setDraft((d) => {
       if (!d[kind][id]) return d;
-      const next = { ...d[kind][id], [field]: value };
-      return { ...d, [kind]: { ...d[kind], [id]: field === "unit" ? settleAmount(next) : next } };
+      const cur = d[kind][id];
+      return { ...d, [kind]: { ...d[kind], [id]: field === "unit" ? convertAmount(cur, value) : { ...cur, [field]: value } } };
     });
   };
   /** Increase/decrease by the unit's step (never below 0), rounding to the kept decimals. */
@@ -380,19 +390,11 @@ export function RecipesPage() {
         <div className="grid gap-2">
           <Label className="text-base">{t("recipes.unit")}</Label>
           <div role="radiogroup" aria-label={`${t("recipes.unit")}: ${label}`} aria-invalid={unitMissing || undefined} className="recipe-unit-group recipe-unit-group-big">
-            {/* Weight is one segment: it reads Gr, and Kg once the amount reaches 1000 Gr. */}
-            {(["weight", "units"] as const).map((group) => {
-              const u = group === "units" ? "units" : amount.unit === "kg" ? "kg" : "g";
-              const checked = group === "units" ? amount.unit === "units" : amount.unit === "g" || amount.unit === "kg";
+            {UNITS.map((u) => {
+              const checked = amount.unit === u;
               return (
-                <label key={group} className={"recipe-unit-option" + (checked ? " is-checked" : "")}>
-                  <input
-                    type="radio"
-                    name={`${kind}-${id}-unit`}
-                    value={u}
-                    checked={checked}
-                    onChange={() => updateDraft(kind, id, "unit", group === "units" ? "units" : "g")}
-                  />
+                <label key={u} className={"recipe-unit-option" + (checked ? " is-checked" : "")}>
+                  <input type="radio" name={`${kind}-${id}-unit`} value={u} checked={checked} onChange={() => updateDraft(kind, id, "unit", u)} />
                   {unitLabel(u)}
                 </label>
               );
@@ -416,6 +418,26 @@ export function RecipesPage() {
 
   const cols = useMemo<ColumnDef<Recipe, unknown>[]>(
     () => [
+      {
+        id: "actions",
+        header: "",
+        size: 53,
+        enableResizing: false,
+        enableSorting: false,
+        enableColumnFilter: false,
+        cell: ({ row }) => (
+          <div className="flex gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onClick={() => edit(row.original)}
+              aria-label={t("recipes.edit")}
+            >
+              <Pencil />
+            </Button>
+          </div>
+        ),
+      },
       {
         id: "name",
         accessorFn: (r) => capitalize(r.name),
@@ -449,31 +471,31 @@ export function RecipesPage() {
         enableSorting: false,
         enableColumnFilter: false,
         cell: ({ row }) => {
-          const text = formatLines(row.original.lines, unitLabel);
-          return <span className="block truncate" title={text}>{text || "—"}</span>;
+          const r = row.original;
+          const supplementEntries = (r.supplementRecipeIds ?? []).map((id) => {
+            const a = r.supplementAmounts?.[id];
+            const unit = normalizeUnit(a?.unit);
+            return [formatAmount(a?.quantity, unit), unitLabel(unit), capitalize(recipes.find((x) => x.id === id)?.name ?? id)].filter(Boolean).join(" ");
+          });
+          const entries = [...supplementEntries, ...r.lines.map((l) => formatLines([l], unitLabel))];
+          if (entries.length === 0) return "—";
+          return (
+            <Tooltip>
+              <TooltipTrigger render={<span className="block truncate" />}>{entries.join(", ")}</TooltipTrigger>
+              <TooltipContent side="bottom" className="max-w-sm">
+                <ul className="m-0 grid list-none gap-0.5 p-0">
+                  {entries.map((e, i) => (
+                    <li key={i}>{e}</li>
+                  ))}
+                </ul>
+              </TooltipContent>
+            </Tooltip>
+          );
         },
-      },
-      {
-        id: "actions",
-        header: "",
-        enableSorting: false,
-        enableColumnFilter: false,
-        cell: ({ row }) => (
-          <div className="flex gap-1">
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => edit(row.original)}
-              aria-label={t("recipes.edit")}
-            >
-              <Pencil />
-            </Button>
-          </div>
-        ),
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, t, category, usedIn],
+    [items, t, category, usedIn, recipes],
   );
   const visible = recipes.filter((r) => r.category === category),
     supplements = recipes.filter(
@@ -489,13 +511,30 @@ export function RecipesPage() {
   const mainRecipes = recipes.filter((r) => r.category === "main");
   const itemIds = new Set(items.map((i) => i.id));
   const linkedItemIds = new Set(mainRecipes.map((r) => r.menuItemId).filter((id): id is string => Boolean(id)));
-  const itemsWithoutRecipe = items.filter((i) => !linkedItemIds.has(i.id)).length;
+  // A dish needs no recipe when its category says so (the category list is the source of truth).
+  const skipsRecipe = (i: MenuItem) => {
+    const name = normalize(i.category ?? "").trim();
+    const category = categories.find((c) => c.id === i.categoryId) ?? categories.find((c) => normalize(c.name).trim() === name);
+    return category ? category.requiresRecipe === false : NO_RECIPE_CATEGORIES.includes(name);
+  };
+  const itemsMissingRecipe = items.filter(
+    (i) => !linkedItemIds.has(i.id) && !skipsRecipe(i),
+  );
+  const itemsWithoutRecipe = itemsMissingRecipe.length;
   const recipesWithoutItem = mainRecipes.filter((r) => !r.menuItemId || !itemIds.has(r.menuItemId)).length;
   const unusedSupplements = recipes.filter((r) => r.category === "supplement" && !usedIn.has(r.id)).length;
   const footerSummary = () =>
     category === "main" ? (
       <>
-        <span>{t("recipes.itemsWithoutRecipe", { count: String(itemsWithoutRecipe) })}</span>
+        <button
+          type="button"
+          className="border-0 bg-transparent p-0 text-inherit underline-offset-2 hover:underline"
+          style={{ cursor: itemsWithoutRecipe > 0 ? "pointer" : "default" }}
+          disabled={itemsWithoutRecipe === 0}
+          onClick={() => setMissingOpen(true)}
+        >
+          {t("recipes.itemsWithoutRecipe", { count: String(itemsWithoutRecipe) })}
+        </button>
         <span>{t("recipes.recipesWithoutItem", { count: String(recipesWithoutItem) })}</span>
       </>
     ) : (
@@ -553,14 +592,14 @@ export function RecipesPage() {
         name: capitalize(nameOf(id)),
       }));
     const summaryGroups = [
-      { key: "supplements", label: t("recipes.supplements"), entries: isMain ? summaryOf("supplements", supplementName) : [] },
+      ...(isMain ? [{ key: "supplements", label: t("recipes.supplements"), entries: summaryOf("supplements", supplementName) }] : []),
       { key: "ingredients", label: t("recipes.ingredients"), entries: summaryOf("ingredients", ingredientName) },
     ];
     return (
       <div className="page recipe-editor">
         <div className="page-header">
           <div>
-            <h1>{editing ? t("recipes.editTitle") : t("recipes.addTitle")}</h1>
+            <h1>{editing ? t(isMain ? "recipes.editTitle" : "recipes.editSupplementTitle") : t(isMain ? "recipes.addTitle" : "recipes.addSupplementTitle")}</h1>
           </div>
           <div style={{ flexDirection: "row", gap: 12 }}>
             <Button variant="outline" className="h-12 px-6 text-base" onClick={() => setOpen(false)}>{t("recipes.cancel")}</Button>
@@ -568,7 +607,7 @@ export function RecipesPage() {
           </div>
         </div>
         <div className="grid gap-4">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className={"grid gap-3 " + (isMain ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
             <div className="grid min-w-0 gap-2">
               <Label htmlFor="recipe-name">{t("recipes.recipe")}</Label>
               <Input id="recipe-name" className="h-12 text-base" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -586,23 +625,37 @@ export function RecipesPage() {
                 <option value="supplement">{t("recipes.supplement")}</option>
               </select>
             </div>
-            <div className="grid min-w-0 gap-2">
-              <Label htmlFor="recipe-menu-item">{t("recipes.menuItem")}</Label>
-              <select
-                id="recipe-menu-item"
-                className={selectClass}
-                style={{ height: 48, fontSize: 16 }}
-                value={form.menuItemId ?? ""}
-                onChange={(e) => setForm({ ...form, menuItemId: e.target.value || undefined })}
-              >
-                <option value="">{t("recipes.noLinkedMenuItem")}</option>
-                {items.map((i) => (
-                  <option key={i.id} value={i.id}>{capitalize(i.name)}</option>
-                ))}
-              </select>
-            </div>
+            {isMain && (
+              <div className="grid min-w-0 gap-2">
+                <Label htmlFor="recipe-menu-item">{t("recipes.menuItem")}</Label>
+                <select
+                  id="recipe-menu-item"
+                  className={selectClass}
+                  style={{ height: 48, fontSize: 16 }}
+                  value={form.menuItemId ?? ""}
+                  onChange={(e) => setForm({ ...form, menuItemId: e.target.value || undefined })}
+                >
+                  <option value="">{t("recipes.noLinkedMenuItem")}</option>
+                  {items.map((i) => (
+                    <option key={i.id} value={i.id}>{capitalize(i.name)}</option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
-          <div className="grid gap-x-8 gap-y-3 rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3" aria-live="polite" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
+          <div className="rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3">
+            <button
+              type="button"
+              className="flex w-full items-center gap-2 border-0 bg-transparent p-0 text-left text-sm font-bold text-inherit"
+              style={{ cursor: "pointer" }}
+              aria-expanded={summaryOpen}
+              onClick={() => setSummaryOpen((o) => !o)}
+            >
+              {summaryOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              {summaryGroups.map((g) => `${g.label} (${g.entries.length})`).join(" · ")}
+            </button>
+            {summaryOpen && (
+          <div className="mt-3 grid gap-x-8 gap-y-3" aria-live="polite" style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}>
             {(
               summaryGroups.map((g) => (
                 <div key={g.key}>
@@ -620,12 +673,16 @@ export function RecipesPage() {
               ))
             )}
           </div>
+            )}
+          </div>
           <div className="recipe-editor-panel">
             <section className="recipe-editor-col">
-              <div className="recipe-editor-section">
-                <strong>{t("recipes.supplements")} ({Object.keys(draft.supplements).length})</strong>
-                {isMain ? renderList("supplements", supplements) : <p className="recipe-picker-empty">{t("recipes.supplementsMainOnly")}</p>}
-              </div>
+              {isMain && (
+                <div className="recipe-editor-section">
+                  <strong>{t("recipes.supplements")} ({Object.keys(draft.supplements).length})</strong>
+                  {renderList("supplements", supplements)}
+                </div>
+              )}
               <div className="recipe-editor-section">
                 <strong>{t("recipes.ingredients")} ({Object.keys(draft.ingredients).length})</strong>
                 {renderList("ingredients", ingredients)}
@@ -738,6 +795,20 @@ export function RecipesPage() {
           </div>
         )}
       </section>
+      <Dialog open={missingOpen} onOpenChange={setMissingOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("recipes.itemsWithoutRecipe", { count: String(itemsWithoutRecipe) })}</DialogTitle>
+          </DialogHeader>
+          <ul className="m-0 max-h-80 list-disc space-y-1 overflow-y-auto pl-6 text-sm">
+            {[...itemsMissingRecipe]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .map((i) => (
+                <li key={i.id}>{capitalize(i.name)}</li>
+              ))}
+          </ul>
+        </DialogContent>
+      </Dialog>
       <Dialog open={linkingRecipe !== null} onOpenChange={(o) => { if (!o) setLinkingRecipe(null); }}>
         <DialogContent>
           <DialogHeader>
