@@ -4,6 +4,7 @@ import { Download, Flame, Hash, Search, Soup, TrendingDown, Utensils, Wallet } f
 import { fetchMenuItems, fetchOrders, type MenuItem, type Order } from "../lib/dynamodb";
 import { round2 } from "../lib/orderPayments";
 import { useTranslation } from "../i18n/LanguageProvider";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ReportRangePicker, dayLabel, defaultRange, rangeBounds, rangeDays, rangeFileLabel } from "./ReportRangePicker";
 
 type Metric = "revenue" | "units";
@@ -39,6 +40,7 @@ export function DishSalesReportPage() {
   const [category, setCategory] = useState("all");
   const [service, setService] = useState<Service>("all");
   const [search, setSearch] = useState("");
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "revenue", dir: -1 });
 
   useEffect(() => {
@@ -121,7 +123,7 @@ export function DishSalesReportPage() {
 
     const days = rangeDays(range).map(({ date, next }) => {
       const inDay = lines.filter((line) => line.date >= date && line.date < next);
-      return { date, amount: metric === "revenue" ? inDay.reduce((s, l) => s + l.revenue, 0) : inDay.reduce((s, l) => s + l.quantity, 0) };
+      return { date, next, amount: metric === "revenue" ? inDay.reduce((s, l) => s + l.revenue, 0) : inDay.reduce((s, l) => s + l.quantity, 0) };
     });
     const hours = Array.from({ length: 24 }, (_, hour) => {
       const inHour = lines.filter((line) => line.date.getHours() === hour);
@@ -183,6 +185,27 @@ export function DishSalesReportPage() {
     URL.revokeObjectURL(url);
   }
 
+  // Dishes sold on the clicked day (respects the active category / service / search filters).
+  const dayDetail = useMemo(() => {
+    if (!selectedDay) return null;
+    const next = report.days.find((d) => d.date.getTime() === selectedDay.getTime())?.next ?? new Date(selectedDay.getTime() + 86400000);
+    const inDay = report.lines.filter((line) => line.date >= selectedDay && line.date < next);
+    const map = new Map<string, { key: string; name: string; category: string; units: number; revenue: number }>();
+    const orderIds = new Set<string>();
+    for (const line of inDay) {
+      const key = line.menuItemId || line.name;
+      const dish = map.get(key) ?? { key, name: line.name, category: line.category, units: 0, revenue: 0 };
+      dish.units += line.quantity; dish.revenue += line.revenue;
+      map.set(key, dish);
+      orderIds.add(line.order.id);
+    }
+    const dishes = [...map.values()].sort((a, b) => b.revenue - a.revenue);
+    return {
+      dishes, orderCount: orderIds.size,
+      units: dishes.reduce((sum, d) => sum + d.units, 0),
+      revenue: round2(dishes.reduce((sum, d) => sum + d.revenue, 0)),
+    };
+  }, [selectedDay, report.lines, report.days]);
   const metricLabel = t(`dishSales.metric.${metric}`);
   return <section className="page sales-report-page">
     <header className="page-header sales-report-header">
@@ -221,7 +244,7 @@ export function DishSalesReportPage() {
         <article className="report-card sales-chart-card">
           <div className="card-head"><div><h2>{t("dishSales.daily", { metric: metricLabel })}</h2><p>{t("dishSales.dailyHint")}</p></div><strong>{fmt(metric === "revenue" ? report.revenue : report.units)}</strong></div>
           {loading ? <p className="report-message">{t("dishSales.loading")}</p> : <div className="sales-bars" aria-label={t("dishSales.daily", { metric: metricLabel })}>
-            {report.days.map((day) => <div className="sales-bar-column" key={day.date.toISOString()} title={`${day.date.toLocaleDateString("es-MX")}: ${fmt(day.amount)}`}><span>{day.amount ? fmt(day.amount) : ""}</span><i style={{ height: `${Math.max(day.amount ? 5 : 1, (day.amount / report.maxDay) * 100)}%` }} /><small>{dayLabel(day.date, range, report.days.length)}</small></div>)}
+            {report.days.map((day) => <div className="sales-bar-column clickable" role="button" tabIndex={0} key={day.date.toISOString()} onClick={() => setSelectedDay(day.date)} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelectedDay(day.date); } }} title={`${day.date.toLocaleDateString("es-MX")}: ${fmt(day.amount)}`}><span>{day.amount ? fmt(day.amount) : ""}</span><i style={{ height: `${Math.max(day.amount ? 5 : 1, (day.amount / report.maxDay) * 100)}%` }} /><small>{dayLabel(day.date, range, report.days.length)}</small></div>)}
           </div>}
         </article>
         <article className="report-card payment-card"><div className="card-head"><div><h2>{t("dishSales.byCategory")}</h2><p>{t("dishSales.byCategoryHint", { metric: metricLabel.toLowerCase() })}</p></div></div>
@@ -275,5 +298,18 @@ export function DishSalesReportPage() {
         </tbody></table></div>
       </article>
     </>}
+    <Dialog open={!!selectedDay} onOpenChange={(open) => { if (!open) setSelectedDay(null); }}>
+      <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>{t("dishSales.dayTitle", { date: selectedDay?.toLocaleDateString("es-MX", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) ?? "" })}</DialogTitle>
+          <DialogDescription>{t("dishSales.dayHint", { orders: String(dayDetail?.orderCount ?? 0), units: String(dayDetail?.units ?? 0), revenue: money(dayDetail?.revenue ?? 0) })}</DialogDescription>
+        </DialogHeader>
+        {dayDetail && dayDetail.dishes.length ? <div className="report-table-wrap" style={{ margin: 0 }}><table className="page-table dish-table"><thead><tr>
+          <th>{t("dishSales.dish")}</th><th>{t("dishSales.category")}</th><th>{t("dishSales.units")}</th><th>{t("dishSales.revenue")}</th>
+        </tr></thead><tbody>
+          {dayDetail.dishes.map((dish) => <tr key={dish.key}><td><strong>{dish.name}</strong></td><td>{dish.category}</td><td>{dish.units}</td><td>{money(dish.revenue)}</td></tr>)}
+        </tbody></table></div> : <p className="report-message">{t("dishSales.dayNoData")}</p>}
+      </DialogContent>
+    </Dialog>
   </section>;
 }
