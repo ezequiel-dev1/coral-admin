@@ -4,6 +4,7 @@ import { fetchAuthSession } from "aws-amplify/auth";
 import { TABLES } from "./tables";
 import { formatPlatformPrice } from "./pricing";
 import { cacheValue, cachedValue } from "./offlineCache";
+import type { Quantity, QuantityConversion } from "./units";
 import { cacheOrders, cachedOrders } from "./offlineOrders";
 
 const REGION = "us-east-1";
@@ -317,6 +318,14 @@ export type MenuIngredient = {
   price: number | null;
   available: boolean;
   notes: string;
+  /** On-hand stock. Optional: undefined/null means not configured, which is different from 0. */
+  stock?: Quantity | null;
+  /** Low-stock threshold. Same unit rules as stock. */
+  minimum?: Quantity | null;
+  /** Optional ingredient-specific conversion (1 case = 12 units, 1 units = 200 g). */
+  conversion?: QuantityConversion | null;
+  /** ISO time of the last stock write. */
+  stockUpdatedAt?: string;
 };
 
 export type MenuIngredientInput = Omit<MenuIngredient, "id">;
@@ -370,7 +379,18 @@ export async function fetchMenuIngredients({ allowCache = true }: FetchOptions =
   }
 }
 
+/**
+ * Client-side authorization boundary. The browser uses a shared Cognito identity-pool role, so IAM
+ * cannot tell administrators apart; this check reads the "cognito:groups" claim of the ID token.
+ * It is not a server-enforced control. Replace it with a server API when one exists.
+ */
+export async function assertAdministrator(): Promise<void> {
+  const session = await fetchAuthSession();
+  const groups = session.tokens?.idToken?.payload["cognito:groups"];
+  if (!Array.isArray(groups) || !groups.includes("Administrator")) throw new Error("Forbidden");
+}
 export async function createMenuIngredient(item: MenuIngredientInput): Promise<MenuIngredient> {
+  await assertAdministrator();
   const docClient = await getClient();
   const id = `ingredient-${Date.now()}`;
   const record: MenuIngredient = { id, ...item };
@@ -383,6 +403,7 @@ export async function createMenuIngredient(item: MenuIngredientInput): Promise<M
 }
 
 export async function updateMenuIngredient(id: string, item: MenuIngredientInput): Promise<void> {
+  await assertAdministrator();
   const docClient = await getClient();
 
   await docClient.send(
@@ -406,6 +427,37 @@ export async function updateMenuIngredient(id: string, item: MenuIngredientInput
   );
 }
 
+export type IngredientInventoryPatch = { stock?: Quantity | null; minimum?: Quantity | null; conversion?: QuantityConversion | null };
+/**
+ * Writes the optional inventory fields. A key left undefined is untouched, null removes the
+ * attribute (so "not configured" is never stored as 0). Stock writes also stamp stockUpdatedAt.
+ */
+export async function updateIngredientInventory(id: string, patch: IngredientInventoryPatch): Promise<void> {
+  await assertAdministrator();
+  const sets: string[] = [];
+  const removes: string[] = [];
+  const values: Record<string, unknown> = {};
+  for (const key of ["stock", "minimum", "conversion"] as const) {
+    const value = patch[key];
+    if (value === undefined) continue;
+    if (value === null) removes.push(key);
+    else { sets.push(`${key} = :${key}`); values[`:${key}`] = value; }
+  }
+  if (patch.stock !== undefined) {
+    if (patch.stock === null) removes.push("stockUpdatedAt");
+    else { sets.push("stockUpdatedAt = :stockUpdatedAt"); values[":stockUpdatedAt"] = new Date().toISOString(); }
+  }
+  if (!sets.length && !removes.length) return;
+  const expression = [sets.length ? `SET ${sets.join(", ")}` : "", removes.length ? `REMOVE ${removes.join(", ")}` : ""].filter(Boolean).join(" ");
+  await (await getClient()).send(
+    new UpdateCommand({
+      TableName: TABLES.menuIngredients,
+      Key: { id },
+      UpdateExpression: expression,
+      ...(sets.length ? { ExpressionAttributeValues: values } : {}),
+    })
+  );
+}
 export async function setMenuIngredientAvailability(id: string, available: boolean): Promise<void> {
   const docClient = await getClient();
 

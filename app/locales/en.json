@@ -707,7 +707,25 @@
     "delete": "Delete",
     "loading": "Loading ingredients...",
     "noItems": "No ingredients found.",
-    "allCategories": "All categories"
+    "allCategories": "All categories",
+    "unit_ml": "Ml",
+    "unit_case": "Case",
+    "notConfigured": "Not configured",
+    "stock": "Stock on hand",
+    "minimum": "Minimum stock",
+    "unitCost": "Unit cost",
+    "costOf": "{{amount}} costs {{cost}}",
+    "conversion": "Conversion (optional)",
+    "conversionEquals": "Equals",
+    "conversionHint": "Only needed to mix units, e.g. 1 case = 12 units or 1 units = 200 g.",
+    "errors": {
+      "negative": "Enter 0 or more.",
+      "unitSizePositive": "Unit size must be greater than 0.",
+      "priceNegative": "Price cannot be negative.",
+      "unitIncompatible": "This unit does not match the purchase unit. Add a conversion or pick a compatible unit.",
+      "purchaseUnitRequired": "Choose the unit type first.",
+      "conversionInvalid": "Enter both amounts above 0 and two different units."
+    }
   },
   "providers": {
     "title": "Providers",

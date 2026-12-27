@@ -707,7 +707,25 @@
     "delete": "Eliminar",
     "loading": "Cargando ingredientes...",
     "noItems": "No se encontraron ingredientes.",
-    "allCategories": "Todas las categorías"
+    "allCategories": "Todas las categorías",
+    "unit_ml": "Ml",
+    "unit_case": "Caja",
+    "notConfigured": "Sin configurar",
+    "stock": "Existencia",
+    "minimum": "Existencia mínima",
+    "unitCost": "Costo unitario",
+    "costOf": "{{amount}} cuestan {{cost}}",
+    "conversion": "Conversión (opcional)",
+    "conversionEquals": "Equivale a",
+    "conversionHint": "Solo se necesita para mezclar unidades, por ejemplo 1 caja = 12 unidades o 1 unidad = 200 g.",
+    "errors": {
+      "negative": "Ingresa 0 o más.",
+      "unitSizePositive": "El tamaño de unidad debe ser mayor que 0.",
+      "priceNegative": "El precio no puede ser negativo.",
+      "unitIncompatible": "Esta unidad no coincide con la unidad de compra. Agrega una conversión o elige una unidad compatible.",
+      "purchaseUnitRequired": "Elige primero el tipo de unidad.",
+      "conversionInvalid": "Ingresa ambas cantidades mayores que 0 y dos unidades distintas."
+    }
   },
   "providers": {
     "title": "Proveedores",

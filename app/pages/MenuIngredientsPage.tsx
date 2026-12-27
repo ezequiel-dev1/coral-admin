@@ -21,6 +21,7 @@ import {
   fetchMenuIngredients,
   createMenuIngredient,
   updateMenuIngredient,
+  updateIngredientInventory,
   deleteMenuIngredient,
   setMenuIngredientAvailability,
   MenuIngredient,
@@ -29,12 +30,63 @@ import {
   IngredientUnitType,
 } from "../lib/dynamodb";
 import { capitalize } from "../lib/text";
+import { costOfAmount, formatMoney, unitCost } from "../lib/inventory";
+import {
+  ALL_UNITS,
+  formatQuantity,
+  parseQuantityInput,
+  unitsForType,
+  validateInventoryInput,
+  type InventoryErrors,
+  type Quantity,
+  type QuantityConversion,
+} from "../lib/units";
 
 /** Bulk "Manage availability" is hidden for now; the dialog and its logic stay in place. */
 const SHOW_BULK_AVAILABILITY = false;
 
-/** Form state: unit size is kept as typed text (so "1." survives) and parsed on save. */
-type IngredientForm = Omit<MenuIngredientInput, "unitSize"> & { unitSize: string };
+/** Form state: numbers are kept as typed text (so "1." survives) and parsed on save. */
+type IngredientForm = Omit<MenuIngredientInput, "unitSize" | "stock" | "minimum" | "conversion" | "stockUpdatedAt"> & {
+  unitSize: string;
+  stockQty: string;
+  stockUnit: string;
+  minQty: string;
+  minUnit: string;
+  convQty: string;
+  convUnit: string;
+  convEqQty: string;
+  convEqUnit: string;
+};
+const PURCHASE_TO_MEASUREMENT = { kg: "weight", lt: "volume", units: "count" } as const;
+/** Units offered for stock/minimum: the purchase unit's family, or every unit when a conversion is entered. */
+function unitOptions(purchase: string, hasConversion: boolean): string[] {
+  const type = purchase ? PURCHASE_TO_MEASUREMENT[purchase as IngredientUnitType] : null;
+  return type && !hasConversion ? unitsForType(type) : ALL_UNITS;
+}
+const defaultUnit = (purchase: string) => (purchase === "kg" ? "kg" : purchase === "lt" ? "lt" : "units");
+const sameQuantity = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** Turns form text into inventory values. Partial or unparseable text yields a conversion error. */
+function readInventory(form: IngredientForm) {
+  const qty = (text: string, unit: string): Quantity | null => {
+    const n = parseQuantityInput(text);
+    return n == null ? null : { quantity: n, unit };
+  };
+  const stock = qty(form.stockQty, form.stockUnit);
+  const minimum = qty(form.minQty, form.minUnit);
+  const convParts = [form.convQty, form.convEqQty].map(parseQuantityInput);
+  const convTouched = form.convQty.trim() !== "" || form.convEqQty.trim() !== "";
+  let conversion: QuantityConversion | null = null;
+  let conversionPartial = false;
+  if (convTouched) {
+    if (convParts[0] == null || convParts[1] == null) conversionPartial = true;
+    else conversion = { quantity: convParts[0], unit: form.convUnit, equals: { quantity: convParts[1], unit: form.convEqUnit } };
+  }
+  const unitSize = parseUnitSize(form.unitSize);
+  const errors: InventoryErrors = validateInventoryInput({ unitType: form.unitType, unitSize, price: form.price, stock, minimum, conversion });
+  if (conversionPartial) errors.conversion = "menuIngredients.errors.conversionInvalid";
+  return { stock, minimum, conversion, unitSize, errors };
+}
 /** Digits with an optional "." or "," and at most 3 decimals. */
 const UNIT_SIZE_PATTERN = /^\d*([.,]\d{0,3})?$/;
 const parseUnitSize = (text: string): number | null => {
@@ -53,10 +105,18 @@ const emptyForm: IngredientForm = {
   price: null,
   available: true,
   notes: "",
+  stockQty: "",
+  stockUnit: "kg",
+  minQty: "",
+  minUnit: "kg",
+  convQty: "",
+  convUnit: "case",
+  convEqQty: "",
+  convEqUnit: "units",
 };
 
 export function MenuIngredientsPage() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
   const isAdmin = useIsAdmin();
   const [items, setItems] = useState<MenuIngredient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,6 +194,14 @@ export function MenuIngredientsPage() {
       price: item.price ?? null,
       available: item.available,
       notes: item.notes,
+      stockQty: item.stock ? String(item.stock.quantity) : "",
+      stockUnit: item.stock?.unit ?? defaultUnit(item.unitType),
+      minQty: item.minimum ? String(item.minimum.quantity) : "",
+      minUnit: item.minimum?.unit ?? defaultUnit(item.unitType),
+      convQty: item.conversion ? String(item.conversion.quantity) : "",
+      convUnit: item.conversion?.unit ?? "case",
+      convEqQty: item.conversion ? String(item.conversion.equals.quantity) : "",
+      convEqUnit: item.conversion?.equals.unit ?? "units",
     });
   }
 
@@ -160,11 +228,33 @@ export function MenuIngredientsPage() {
     if (!form.name.trim()) return;
     setSaving(true);
     try {
-      const payload: MenuIngredientInput = { ...form, name: form.name.trim(), unitSize: parseUnitSize(form.unitSize) };
+      const inv = readInventory(form);
+      if (Object.keys(inv.errors).length) return;
+      const payload: MenuIngredientInput = {
+        name: form.name.trim(),
+        category: form.category,
+        unitSize: inv.unitSize,
+        unitType: form.unitType,
+        price: form.price,
+        available: form.available,
+        notes: form.notes,
+      };
       if (editingItem) {
         await updateMenuIngredient(editingItem.id, payload);
+        // Only touch inventory fields that changed, so stockUpdatedAt and untouched records stay as they are.
+        const changed = (key: "stock" | "minimum" | "conversion") => !sameQuantity(editingItem[key], inv[key]);
+        await updateIngredientInventory(editingItem.id, {
+          ...(changed("stock") ? { stock: inv.stock } : {}),
+          ...(changed("minimum") ? { minimum: inv.minimum } : {}),
+          ...(changed("conversion") ? { conversion: inv.conversion } : {}),
+        });
       } else {
-        await createMenuIngredient(payload);
+        await createMenuIngredient({
+          ...payload,
+          ...(inv.stock ? { stock: inv.stock, stockUpdatedAt: new Date().toISOString() } : {}),
+          ...(inv.minimum ? { minimum: inv.minimum } : {}),
+          ...(inv.conversion ? { conversion: inv.conversion } : {}),
+        });
       }
       setShowModal(false);
       setInlineEditId(null);
@@ -199,7 +289,24 @@ export function MenuIngredientsPage() {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [items, mobileSearch, mobileCategory]);
 
+  const inventory = useMemo(() => readInventory(form), [form]);
+  const formInvalid = Object.keys(inventory.errors).length > 0;
   const fieldId = useId();
+  const notConfigured = t("menuIngredients.notConfigured");
+  const quantityText = (q?: Quantity | null) => (q ? formatQuantity(q, lang) : notConfigured);
+  /** "$120.00 / kg" or "Not configured". A price of 0 is a real cost. */
+  const unitCostText = (i: Pick<MenuIngredient, "unitSize" | "unitType" | "price">) => {
+    const uc = unitCost(i);
+    return uc ? `${formatMoney(uc.cost, lang, { precise: true })} / ${t(`menuIngredients.unit_${uc.unit}`).toLowerCase()}` : notConfigured;
+  };
+  /** "150 g costs $18.00" style readout for a reference amount. */
+  const sampleCostText = (i: Pick<MenuIngredient, "unitSize" | "unitType" | "price" | "conversion">) => {
+    if (!i.unitType) return null;
+    const sample: Quantity = i.unitType === "kg" ? { quantity: 150, unit: "g" } : i.unitType === "lt" ? { quantity: 250, unit: "ml" } : { quantity: 1, unit: "units" };
+    const cost = costOfAmount(i, sample);
+    return cost == null ? null : t("menuIngredients.costOf", { amount: formatQuantity(sample, lang), cost: formatMoney(cost, lang) });
+  };
+  const errorText = (key?: string) => (key ? <p className="text-xs text-destructive" role="alert">{t(key)}</p> : null);
   const selectClass =
     "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
@@ -284,6 +391,68 @@ export function MenuIngredientsPage() {
             </select>
           </div>
         </div>
+        {errorText(inventory.errors.unitSize)}
+        {errorText(inventory.errors.price)}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="grid gap-2">
+            <Label htmlFor={id("stockQty")}>{t("menuIngredients.stock")}</Label>
+            <div className="flex gap-2">
+              <Input
+                id={id("stockQty")}
+                inputMode="decimal"
+                value={form.stockQty}
+                onChange={(e) => { if (UNIT_SIZE_PATTERN.test(e.target.value)) setForm({ ...form, stockQty: e.target.value }); }}
+                placeholder={notConfigured}
+              />
+              <select aria-label={t("menuIngredients.stock")} className={selectClass} value={form.stockUnit} onChange={(e) => setForm({ ...form, stockUnit: e.target.value })}>
+                {unitOptions(form.unitType, !!inventory.conversion).map((u) => <option key={u} value={u}>{t(`menuIngredients.unit_${u}`)}</option>)}
+              </select>
+            </div>
+            {errorText(inventory.errors.stock)}
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={id("minQty")}>{t("menuIngredients.minimum")}</Label>
+            <div className="flex gap-2">
+              <Input
+                id={id("minQty")}
+                inputMode="decimal"
+                value={form.minQty}
+                onChange={(e) => { if (UNIT_SIZE_PATTERN.test(e.target.value)) setForm({ ...form, minQty: e.target.value }); }}
+                placeholder={notConfigured}
+              />
+              <select aria-label={t("menuIngredients.minimum")} className={selectClass} value={form.minUnit} onChange={(e) => setForm({ ...form, minUnit: e.target.value })}>
+                {unitOptions(form.unitType, !!inventory.conversion).map((u) => <option key={u} value={u}>{t(`menuIngredients.unit_${u}`)}</option>)}
+              </select>
+            </div>
+            {errorText(inventory.errors.minimum)}
+          </div>
+        </div>
+        <fieldset className="grid gap-2">
+          <legend className="text-sm font-medium">{t("menuIngredients.conversion")}</legend>
+          <p className="text-xs text-[var(--text-muted)]">{t("menuIngredients.conversionHint")}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input aria-label={t("menuIngredients.conversion")} className="w-20" inputMode="decimal" value={form.convQty} placeholder="1"
+              onChange={(e) => { if (UNIT_SIZE_PATTERN.test(e.target.value)) setForm({ ...form, convQty: e.target.value }); }} />
+            <select aria-label={t("menuIngredients.conversion")} className={`${selectClass} w-24`} value={form.convUnit} onChange={(e) => setForm({ ...form, convUnit: e.target.value })}>
+              {ALL_UNITS.map((u) => <option key={u} value={u}>{t(`menuIngredients.unit_${u}`)}</option>)}
+            </select>
+            <span>=</span>
+            <Input aria-label={t("menuIngredients.conversionEquals")} className="w-20" inputMode="decimal" value={form.convEqQty} placeholder="12"
+              onChange={(e) => { if (UNIT_SIZE_PATTERN.test(e.target.value)) setForm({ ...form, convEqQty: e.target.value }); }} />
+            <select aria-label={t("menuIngredients.conversionEquals")} className={`${selectClass} w-24`} value={form.convEqUnit} onChange={(e) => setForm({ ...form, convEqUnit: e.target.value })}>
+              {ALL_UNITS.map((u) => <option key={u} value={u}>{t(`menuIngredients.unit_${u}`)}</option>)}
+            </select>
+          </div>
+          {errorText(inventory.errors.conversion)}
+        </fieldset>
+        <p className="text-sm text-[var(--text-muted)]">
+          {t("menuIngredients.unitCost")}:{" "}
+          {unitCostText({ unitSize: inventory.unitSize, unitType: form.unitType, price: form.price })}
+          {(() => {
+            const sample = sampleCostText({ unitSize: inventory.unitSize, unitType: form.unitType, price: form.price, conversion: inventory.conversion });
+            return sample && form.price != null && inventory.unitSize ? ` · ${sample}` : "";
+          })()}
+        </p>
         <div className="grid gap-2">
           <Label htmlFor={id("notes")}>{t("menuIngredients.notes")}</Label>
           <textarea
@@ -327,6 +496,30 @@ export function MenuIngredientsPage() {
         },
       },
       {
+        id: "unitCost",
+        header: t("menuIngredients.unitCost"),
+        size: 140,
+        accessorFn: (i) => unitCost(i)?.cost ?? null,
+        sortUndefined: "last",
+        cell: ({ row }) => unitCostText(row.original),
+      },
+      {
+        id: "stock",
+        header: t("menuIngredients.stock"),
+        size: 130,
+        accessorFn: (i) => i.stock?.quantity ?? null,
+        sortUndefined: "last",
+        cell: ({ row }) => quantityText(row.original.stock),
+      },
+      {
+        id: "minimum",
+        header: t("menuIngredients.minimum"),
+        size: 130,
+        accessorFn: (i) => i.minimum?.quantity ?? null,
+        sortUndefined: "last",
+        cell: ({ row }) => quantityText(row.original.minimum),
+      },
+      {
         accessorKey: "available",
         header: t("menuIngredients.available"),
         size: 140,
@@ -360,7 +553,7 @@ export function MenuIngredientsPage() {
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [t, isAdmin]);
+  }, [t, lang, isAdmin]);
 
   return (
     <div className="page">
@@ -448,7 +641,7 @@ export function MenuIngredientsPage() {
                     <Button type="button" variant="outline" onClick={cancelInlineEdit} disabled={saving}>
                       {t("menuIngredients.cancel")}
                     </Button>
-                    <Button type="submit" disabled={saving || !form.name.trim()}>
+                    <Button type="submit" disabled={saving || !form.name.trim() || formInvalid}>
                       {saving ? t("menuIngredients.saving") : t("menuIngredients.save")}
                     </Button>
                   </div>
@@ -467,6 +660,9 @@ export function MenuIngredientsPage() {
                     <div><dt>{t("menuIngredients.category")}</dt><dd>{item.category || "—"}</dd></div>
                     <div><dt>{t("menuIngredients.unitSize")}</dt><dd>{item.unitSize == null ? "—" : `${formatUnitSize(item.unitSize)}${item.unitType ? ` ${t(`menuIngredients.unit_${item.unitType}`)}` : ""}`}</dd></div>
                     <div><dt>{t("menuIngredients.price")}</dt><dd>{item.price == null ? "—" : `$${item.price.toFixed(2)}`}</dd></div>
+                    <div><dt>{t("menuIngredients.unitCost")}</dt><dd>{unitCostText(item)}</dd></div>
+                    <div><dt>{t("menuIngredients.stock")}</dt><dd>{quantityText(item.stock)}</dd></div>
+                    <div><dt>{t("menuIngredients.minimum")}</dt><dd>{quantityText(item.minimum)}</dd></div>
                     {item.notes && (
                       <div className="ingredient-mobile-wide"><dt>{t("menuIngredients.notes")}</dt><dd>{item.notes}</dd></div>
                     )}
@@ -543,7 +739,7 @@ export function MenuIngredientsPage() {
             <Button variant="outline" onClick={() => setShowModal(false)}>
               {t("menuIngredients.cancel")}
             </Button>
-            <Button onClick={handleSave} disabled={saving || !form.name.trim()}>
+            <Button onClick={handleSave} disabled={saving || !form.name.trim() || formInvalid}>
               {saving
                 ? editingItem
                   ? t("menuIngredients.saving")
