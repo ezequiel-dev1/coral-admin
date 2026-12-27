@@ -31,37 +31,38 @@ locals {
   # - webhook: public, protected by Stripe's signature check inside the handler
   # - POST feedback: public, customers rate their order from the Stripe return page
   api_routes = {
-    "POST /api/webhook"                                          = false
-    "POST /api/uber-eats/webhook"                                = false
-    "POST /api/feedback"                                         = false
-    "GET /api/feedback"                                          = true
-    "GET /api/card-present"                                      = true
-    "POST /api/platform-tickets/interpret"                       = true
-    "POST /api/checkout"                                         = true
-    "POST /api/checkout/cancel"                                  = true
-    "POST /api/invitations"                                      = true
-    "GET /api/pos/v1/menu"                                       = true
-    "GET /api/pos/v1/orders"                                     = true
-    "POST /api/pos/v1/orders"                                    = true
-    "GET /api/pos/v1/orders/{orderId}"                           = true
-    "PATCH /api/pos/v1/orders/{orderId}"                         = true
-    "POST /api/pos/v1/orders/{orderId}/cancel"                   = true
-    "POST /api/pos/v1/orders/{orderId}/print-jobs"               = true
-    "GET /api/kitchen/v1/print-jobs"                             = true
-    "POST /api/kitchen/v1/print-jobs/{jobId}/claim"              = true
-    "POST /api/kitchen/v1/print-jobs/{jobId}/complete"           = true
-    "POST /api/kitchen/v1/print-jobs/{jobId}/fail"               = true
-    "POST /api/kitchen/v1/printer-status"                        = true
-    "GET /api/pos/v1/kitchen-printer-status"                     = true
-    "GET /api/admin/v1/print-queue"                              = true
-    "GET /api/admin/v1/print-queue/alerts"                       = true
-    "GET /api/admin/v1/print-queue/printer-status"               = true
-    "GET /api/admin/v1/print-queue/{jobId}"                      = true
-    "POST /api/admin/v1/print-queue/{jobId}/retry"               = true
-    "POST /api/admin/v1/print-queue/{jobId}/cancel"              = true
-    "POST /api/admin/v1/print-queue/{jobId}/resolve"             = true
-    "GET /api/self-checkout"                                     = false
-    "POST /api/self-checkout"                                    = false
+    "POST /api/webhook"                                = false
+    "POST /api/uber-eats/webhook"                      = false
+    "POST /api/feedback"                               = false
+    "GET /api/feedback"                                = true
+    "GET /api/card-present"                            = true
+    "POST /api/platform-tickets/interpret"             = true
+    "POST /api/purchases/interpret"                    = true
+    "POST /api/checkout"                               = true
+    "POST /api/checkout/cancel"                        = true
+    "POST /api/invitations"                            = true
+    "GET /api/pos/v1/menu"                             = true
+    "GET /api/pos/v1/orders"                           = true
+    "POST /api/pos/v1/orders"                          = true
+    "GET /api/pos/v1/orders/{orderId}"                 = true
+    "PATCH /api/pos/v1/orders/{orderId}"               = true
+    "POST /api/pos/v1/orders/{orderId}/cancel"         = true
+    "POST /api/pos/v1/orders/{orderId}/print-jobs"     = true
+    "GET /api/kitchen/v1/print-jobs"                   = true
+    "POST /api/kitchen/v1/print-jobs/{jobId}/claim"    = true
+    "POST /api/kitchen/v1/print-jobs/{jobId}/complete" = true
+    "POST /api/kitchen/v1/print-jobs/{jobId}/fail"     = true
+    "POST /api/kitchen/v1/printer-status"              = true
+    "GET /api/pos/v1/kitchen-printer-status"           = true
+    "GET /api/admin/v1/print-queue"                    = true
+    "GET /api/admin/v1/print-queue/alerts"             = true
+    "GET /api/admin/v1/print-queue/printer-status"     = true
+    "GET /api/admin/v1/print-queue/{jobId}"            = true
+    "POST /api/admin/v1/print-queue/{jobId}/retry"     = true
+    "POST /api/admin/v1/print-queue/{jobId}/cancel"    = true
+    "POST /api/admin/v1/print-queue/{jobId}/resolve"   = true
+    "GET /api/self-checkout"                           = false
+    "POST /api/self-checkout"                          = false
   }
 }
 
@@ -122,6 +123,15 @@ resource "aws_iam_role_policy" "api" {
         Effect   = "Allow"
         Action   = ["textract:DetectDocumentText"]
         Resource = "*"
+      },
+      {
+        Sid    = "ReadReceipts"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel"]
+        Resource = [
+          "arn:aws:bedrock:us-east-1:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.claude-sonnet-4-6",
+          "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-6",
+        ]
       },
       {
         Sid      = "KitchenPrintJobs"

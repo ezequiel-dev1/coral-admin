@@ -8,16 +8,19 @@ import {
   getSortedRowModel,
   getFilteredRowModel,
   getPaginationRowModel,
+  getGroupedRowModel,
+  getExpandedRowModel,
   flexRender,
   ColumnDef,
   SortingState,
   ColumnFiltersState,
   ColumnSizingState,
+  GroupingState,
   Column,
   RowData,
   FilterFn,
 } from "@tanstack/react-table";
-import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react";
+import { ArrowUpDown, ArrowUp, ArrowDown, ChevronRight, ChevronDown, ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { useTranslation } from "@/app/i18n/LanguageProvider";
 
 declare module "@tanstack/react-table" {
@@ -130,6 +133,10 @@ interface CoralDataGridProps<T> {
   footerSummary?: FooterSummaryFn<T>;
   /** localStorage key suffix for saved column widths. Defaults to a key built from the column ids. */
   storageKey?: string;
+  /** Column ids to group rows by, outermost first. Groups start collapsed. Empty means a flat list. */
+  grouping?: string[];
+  /** Set false to show every row in one scrolling list, with no page controls. Defaults to true. */
+  paginate?: boolean;
 }
 
 export function CoralDataGrid<T extends Record<string, unknown>>({
@@ -141,8 +148,14 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
   defaultSorting = [],
   footerSummary,
   storageKey,
+  grouping: groupingProp,
+  paginate = true,
 }: CoralDataGridProps<T>) {
   const { t } = useTranslation();
+  // Keep the same array between renders while the contents are unchanged. A fresh [] every render makes
+  // the table think grouping changed, reset its page index, set state and render again without end.
+  const groupingKey = (groupingProp ?? []).join("|");
+  const grouping = useMemo<GroupingState>(() => (groupingKey ? groupingKey.split("|") : []), [groupingKey]);
   const [sorting, setSorting] = useState<SortingState>(defaultSorting);
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -201,7 +214,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
   const table = useReactTable({
     data,
     columns: gridColumns,
-    state: { sorting, globalFilter, columnFilters, columnSizing },
+    state: { sorting, globalFilter, columnFilters, columnSizing, grouping },
     onColumnSizingChange: setColumnSizing,
     columnResizeMode: "onChange",
     enableColumnResizing: true,
@@ -211,7 +224,10 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
-    getPaginationRowModel: getPaginationRowModel(),
+    ...(paginate ? { getPaginationRowModel: getPaginationRowModel() } : {}),
+    getGroupedRowModel: getGroupedRowModel(),
+    getExpandedRowModel: getExpandedRowModel(),
+    autoResetExpanded: false,
     initialState: {
       pagination: { pageSize: defaultPageSize },
     },
@@ -223,7 +239,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
   return (
     <div className="rounded-lg border border-[var(--line)] bg-[var(--surface)] text-[var(--ink)] flex flex-col" style={{ height }}>
       {/* Search */}
-      <div className="p-2 border-b border-[var(--line)]">
+      <div className="p-2 border-b border-[var(--line)] flex items-center gap-2">
         <input
           type="text"
           value={globalFilter}
@@ -231,6 +247,15 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
           placeholder={t("grid.search")}
           className="h-8 w-full max-w-sm rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
         />
+        {grouping.length > 0 && (
+          <button
+            onClick={() => table.toggleAllRowsExpanded(!table.getIsAllRowsExpanded())}
+            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-input bg-transparent px-2.5 text-sm cursor-pointer hover:bg-[var(--row-hover)]"
+          >
+            {table.getIsAllRowsExpanded() ? <ChevronsDownUp size={14} /> : <ChevronsUpDown size={14} />}
+            {table.getIsAllRowsExpanded() ? t("grid.collapseAll") : t("grid.expandAll")}
+          </button>
+        )}
       </div>
 
       {/* Table */}
@@ -310,10 +335,24 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
                   {row.getVisibleCells().map((cell) => (
                     <td
                       key={cell.id}
-                      className="px-3 py-1.5 border-r border-[var(--line)] align-middle overflow-hidden text-ellipsis"
+                      className={`px-3 py-1.5 border-r border-[var(--line)] align-middle overflow-hidden text-ellipsis ${row.getIsGrouped() ? "font-semibold bg-[var(--table-head)]" : ""}`}
                       style={{ width: hasFixedColumns && cell.column.id === lastColumnId ? undefined : cell.column.getSize() }}
                     >
-                      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                      {cell.getIsGrouped() ? (
+                        <button
+                          className="inline-flex items-center gap-1 bg-transparent border-none cursor-pointer"
+                          style={{ paddingLeft: row.depth * 16 }}
+                          onClick={row.getToggleExpandedHandler()}
+                          aria-expanded={row.getIsExpanded()}
+                        >
+                          {row.getIsExpanded() ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          {String(row.getValue(cell.column.id))}
+                        </button>
+                      ) : cell.getIsAggregated() ? (
+                        flexRender(cell.column.columnDef.aggregatedCell ?? null, cell.getContext())
+                      ) : cell.getIsPlaceholder() ? null : (
+                        flexRender(cell.column.columnDef.cell, cell.getContext())
+                      )}
                     </td>
                   ))}
                 </tr>
@@ -332,7 +371,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
           <span className="text-[var(--text-muted)]">
             {table.getFilteredRowModel().rows.length} {t("grid.rows")}
           </span>
-          <select
+          {paginate && <><select
             value={table.getState().pagination.pageSize}
             onChange={(e) => table.setPageSize(Number(e.target.value))}
             className="h-7 rounded border border-input bg-transparent px-2 text-xs outline-none"
@@ -347,7 +386,7 @@ export function CoralDataGrid<T extends Record<string, unknown>>({
               {table.getState().pagination.pageIndex + 1} / {table.getPageCount()}
             </span>
             <button aria-label={t("grid.nextPage")} onClick={() => table.nextPage()} disabled={!table.getCanNextPage()} className="px-2 py-1 rounded border border-input bg-transparent disabled:opacity-30 cursor-pointer">→</button>
-          </div>
+          </div></>}
         </div>
       </div>
     </div>

@@ -3,7 +3,7 @@
 import { CalendarDays } from "lucide-react";
 import { useTranslation } from "../i18n/LanguageProvider";
 
-export type Period = "today" | "week" | "month" | "custom";
+export type Period = "today" | "week" | "month" | "lastMonth" | "custom";
 /** Selected report range. `from` and `to` ("YYYY-MM-DD", inclusive) are only used when period is "custom". */
 export type ReportRange = { period: Period; from: string; to: string };
 
@@ -38,6 +38,9 @@ export function rangeBounds(range: ReportRange): { start: Date; end: Date } {
     const end = parseInputDate(range.to); end.setDate(end.getDate() + 1);
     return end > start ? { start, end } : { start, end: new Date(start.getTime() + 86_400_000) };
   }
+  if (range.period === "lastMonth") {
+    return { start: new Date(today.getFullYear(), today.getMonth() - 1, 1), end: new Date(today.getFullYear(), today.getMonth(), 1) };
+  }
   const start = new Date(today);
   if (range.period === "week") start.setDate(start.getDate() - 6);
   if (range.period === "month") start.setDate(1);
@@ -59,7 +62,7 @@ export function rangeDays(range: ReportRange): Array<{ date: Date; next: Date }>
 
 export function dayLabel(date: Date, range: ReportRange, dayCount: number) {
   if (range.period === "custom" && dayCount > 31) return date.toLocaleDateString("es-MX", { day: "numeric", month: "numeric" });
-  return range.period === "month" || range.period === "custom"
+  return range.period === "month" || range.period === "lastMonth" || range.period === "custom"
     ? date.toLocaleDateString("es-MX", { day: "numeric" })
     : date.toLocaleDateString("es-MX", { weekday: "short" }).replace(".", "");
 }
@@ -74,7 +77,7 @@ export function ReportRangePicker({ value, onChange }: { value: ReportRange; onC
   const today = toInputDate(startOfToday());
   const periods: Array<{ key: Period; label: string }> = [
     { key: "today", label: t("reports.today") }, { key: "week", label: t("reports.last7Days") },
-    { key: "month", label: t("reports.thisMonth") }, { key: "custom", label: t("reports.custom") },
+    { key: "month", label: t("reports.thisMonth") }, { key: "lastMonth", label: t("reports.lastMonth") }, { key: "custom", label: t("reports.custom") },
   ];
   return <>
     {value.period === "custom" && <div className="report-dates">

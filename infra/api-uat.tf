@@ -98,6 +98,15 @@ resource "aws_iam_role_policy" "api_uat" {
         Resource = "*"
       },
       {
+        Sid    = "ReadReceipts"
+        Effect = "Allow"
+        Action = ["bedrock:InvokeModel"]
+        Resource = [
+          "arn:aws:bedrock:us-east-1:${data.aws_caller_identity.current.account_id}:inference-profile/us.anthropic.claude-sonnet-4-6",
+          "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-6",
+        ]
+      },
+      {
         Sid      = "KitchenPrintJobs"
         Effect   = "Allow"
         Action   = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:UpdateItem", "dynamodb:Scan", "dynamodb:Query"]

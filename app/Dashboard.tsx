@@ -70,13 +70,15 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Purchases", "Print Queue"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Expense Control", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
     const hash = window.location.hash.slice(1).replace(/-/g, " ");
     // "#reports" was the old address of the Overall Sales page.
     if (hash.toLowerCase() === "reports") return "Overall Sales";
+    // "#purchases" was the old address of the Expense Control page.
+    if (hash.toLowerCase() === "purchases") return "Expense Control";
     const match = validTabs.find((t) => t.toLowerCase() === hash.toLowerCase());
     return match || "Overview";
   }
@@ -261,7 +263,7 @@ export function Dashboard() {
     { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
     { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
-    { key: "Purchases", group: "Management", administrator: true, label: t("nav.purchases"), icon: ShoppingBasket, public: false },
+    { key: "Expense Control", group: "Management", administrator: true, label: t("nav.purchases"), icon: ShoppingBasket, public: false },
     { key: "Print Queue", group: "Management", printQueue: true, label: t("nav.printQueue"), icon: Printer, public: false },
   ];
 
@@ -428,7 +430,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
-          {isAdministrator && activeTab === "Purchases" && <PurchasesPage />}
+          {isAdministrator && activeTab === "Expense Control" && <PurchasesPage />}
           {canViewPrintQueue && activeTab === "Print Queue" && <PrintQueuePage />}
         </div>
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>
