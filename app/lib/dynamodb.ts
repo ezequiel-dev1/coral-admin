@@ -478,6 +478,7 @@ export async function setMenuIngredientAvailability(id: string, available: boole
 }
 
 export async function deleteMenuIngredient(id: string): Promise<void> {
+  await assertAdministrator();
   const docClient = await getClient();
 
   await docClient.send(

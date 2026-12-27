@@ -1289,6 +1289,7 @@
     "quickAddIngredientHint": "It is created in stock with no category or price and selected here. You can complete it later in Ingredients.",
     "quickAddExists": "One with this name already exists.",
     "quickAddError": "Could not add it. Please try again.",
+    "quickAddForbidden": "Only administrators can add ingredients.",
     "increase": "Increase",
     "decrease": "Decrease",
     "unit_g": "Gr",

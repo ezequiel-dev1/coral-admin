@@ -1289,6 +1289,7 @@
     "quickAddIngredientHint": "Se crea en existencia, sin categoría ni precio, y queda seleccionado aquí. Puedes completarlo después en Ingredientes.",
     "quickAddExists": "Ya existe uno con este nombre.",
     "quickAddError": "No se pudo agregar. Inténtalo de nuevo.",
+    "quickAddForbidden": "Solo los administradores pueden agregar ingredientes.",
     "increase": "Aumentar",
     "decrease": "Disminuir",
     "unit_g": "Gr",

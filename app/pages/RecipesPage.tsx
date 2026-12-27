@@ -347,7 +347,7 @@ export function RecipesPage() {
       setQuickAdd(null);
     } catch (err) {
       console.error("Failed to quick-add:", err);
-      setQuickAddError(t("recipes.quickAddError"));
+      setQuickAddError(err instanceof Error && err.message === "Forbidden" ? t("recipes.quickAddForbidden") : t("recipes.quickAddError"));
     } finally {
       setQuickAddSaving(false);
     }

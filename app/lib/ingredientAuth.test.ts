@@ -18,7 +18,7 @@ vi.mock("@aws-sdk/lib-dynamodb", () => {
   };
 });
 
-import { createMenuIngredient, setMenuIngredientAvailability, updateIngredientInventory, updateMenuIngredient } from "./dynamodb";
+import { createMenuIngredient, createRecipe, deleteMenuIngredient, updateRecipe, setMenuIngredientAvailability, updateIngredientInventory, updateMenuIngredient } from "./dynamodb";
 
 const item = { name: "Flour", category: "", unitSize: 1, unitType: "kg" as const, price: 10, available: true, notes: "" };
 
@@ -53,5 +53,40 @@ describe("ingredient write authorization", () => {
     groups = ["Staff"];
     await setMenuIngredientAvailability("i1", false);
     expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+describe("ingredient delete authorization", () => {
+  it("rejects non-administrators and allows administrators", async () => {
+    groups = ["Staff"];
+    await expect(deleteMenuIngredient("i1")).rejects.toThrow("Forbidden");
+    expect(send).not.toHaveBeenCalled();
+    groups = ["Administrator"];
+    await deleteMenuIngredient("i1");
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
+describe("recipe yield authorization", () => {
+  const base = { name: "R", category: "dish", ingredients: [] } as never;
+  const withYield = { ...(base as object), yieldQuantity: 5, yieldUnit: "kg" } as never;
+  const stored = (yq?: number, yu?: string) => send.mockImplementation(async (c: { constructor: { name: string } }) => (c instanceof Object && "input" in c && (c as { input: { Key?: unknown } }).input.Key ? { Item: { id: "r1", yieldQuantity: yq, yieldUnit: yu } } : {}));
+  it("rejects non-admin creating with yield and changing yield, before any Put", async () => {
+    groups = ["Staff"];
+    await expect(createRecipe(withYield)).rejects.toThrow("Forbidden");
+    stored(undefined, undefined);
+    await expect(updateRecipe("r1", withYield)).rejects.toThrow("Forbidden");
+    expect(send.mock.calls.every((c) => (c[0] as { input: { Item?: unknown } }).input.Item === undefined)).toBe(true);
+  });
+  it("allows non-admin saving unchanged yield and creating without yield", async () => {
+    groups = ["Staff"];
+    stored(5, "kg");
+    await updateRecipe("r1", withYield);
+    await createRecipe(base);
+    expect(send.mock.calls.some((c) => (c[0] as { input: { Item?: unknown } }).input.Item !== undefined)).toBe(true);
+  });
+  it("allows administrators to change yield", async () => {
+    groups = ["Administrator"];
+    stored(1, "kg");
+    await updateRecipe("r1", withYield);
+    await createRecipe(withYield);
   });
 });
