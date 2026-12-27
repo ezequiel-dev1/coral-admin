@@ -19,7 +19,6 @@ import { TipsReportPage } from "./pages/TipsReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
-import { AttendanceDevicePage } from "./pages/AttendanceDevicePage";
 import { PrintQueuePage } from "./pages/PrintQueuePage";
 import { fetchPrintAlerts, type PrintAlert } from "./lib/printQueueApi";
 import { ageParts } from "./lib/printQueueFormat";
@@ -48,7 +47,6 @@ import {
   ChevronDown,
   Briefcase,
   Soup,
-  Fingerprint,
   MonitorPause,
   Printer,
 } from "lucide-react";
@@ -69,7 +67,7 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Attendance Device", "Assets", "Quotes", "Print Queue"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -257,7 +255,6 @@ export function Dashboard() {
     { key: "Menu Categories", group: "Menu", administrator: true, label: t("nav.menuCategories"), icon: Tags, public: false },
     { key: "Recipes", group: "Menu", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
     { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
-    { key: "Attendance Device", group: "Management", administrator: true, label: t("nav.attendanceDevice"), icon: Fingerprint, public: false },
     { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
     { key: "Print Queue", group: "Management", printQueue: true, label: t("nav.printQueue"), icon: Printer, public: false },
@@ -423,7 +420,6 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Menu Categories" && <MenuCategoriesPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
-          {isAdministrator && activeTab === "Attendance Device" && <AttendanceDevicePage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
           {canViewPrintQueue && activeTab === "Print Queue" && <PrintQueuePage />}
