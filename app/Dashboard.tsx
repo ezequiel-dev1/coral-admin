@@ -16,6 +16,7 @@ import { OrdersPage } from "./pages/OrdersPage";
 import { EmployeesPage } from "./pages/EmployeesPage";
 import { SalesReportPage } from "./pages/SalesReportPage";
 import { TipsReportPage } from "./pages/TipsReportPage";
+import { DishSalesReportPage } from "./pages/DishSalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
@@ -67,7 +68,7 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Print Queue"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -247,6 +248,7 @@ export function Dashboard() {
     { key: "Overview", label: t("nav.overview"), icon: LayoutDashboard, public: false },
     { key: "Orders", staff: true, label: t("nav.orders"), icon: ClipboardList, public: false },
     { key: "Checkout", staff: true, label: t("nav.checkout"), icon: ShoppingCart, public: false },
+    { key: "Dish Sales", group: "Reports", administrator: true, label: t("nav.dishSales"), icon: Soup, public: false },
     { key: "Tips", group: "Reports", administrator: true, label: t("nav.tips"), icon: Coins, public: false },
     { key: "Overall Sales", group: "Reports", administrator: true, label: t("nav.overallSales"), icon: BarChart3, public: false },
     // Items with a group are nested under that group in the sidebar ("Menu", "Reports" or "Management").
@@ -414,6 +416,7 @@ export function Dashboard() {
           {isStaff && activeTab === "Orders" && <OrdersPage />}
           {isStaff && activeTab === "Checkout" && <CheckoutPage />}
           {isAdministrator && activeTab === "Overall Sales" && <SalesReportPage />}
+          {isAdministrator && activeTab === "Dish Sales" && <DishSalesReportPage />}
           {isAdministrator && activeTab === "Tips" && <TipsReportPage />}
           {(isAdministrator || isManager) && activeTab === "Menu Items" && <MenuItemsPage />}
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
