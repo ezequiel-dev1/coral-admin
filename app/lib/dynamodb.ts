@@ -333,11 +333,17 @@ export type MenuIngredientInput = Omit<MenuIngredient, "id">;
 /** Amount used in a recipe, rounded to 3 decimals. Older records may hold a free-text string. */
 export type RecipeAmount = { quantity: number | string; unit: string };
 export type RecipeLine = { ingredientId?: string; ingredientName: string } & RecipeAmount;
-export type Recipe = { id: string; name: string; category: "main" | "supplement"; menuItemId?: string; /** Supplement recipes used by this main dish, such as sauces. */ supplementRecipeIds?: string[]; /** Amount of each linked supplement, keyed by supplement recipe id. */ supplementAmounts?: Record<string, RecipeAmount>; yield?: string; lines: RecipeLine[]; notes?: string };
+export type Recipe = { id: string; name: string; category: "main" | "supplement"; menuItemId?: string; /** Supplement recipes used by this main dish, such as sauces. */ supplementRecipeIds?: string[]; /** Amount of each linked supplement, keyed by supplement recipe id. */ supplementAmounts?: Record<string, RecipeAmount>; /** Legacy free-text yield. Never parsed; shown as "needs review". */ yield?: string; /** Numeric yield of a supplement (e.g. 1 kg), used to cost the amount a dish uses. */ yieldQuantity?: number; yieldUnit?: string; lines: RecipeLine[]; notes?: string };
 export type RecipeInput = Omit<Recipe, "id">;
 export async function fetchRecipes(): Promise<Recipe[]> { const r = await (await getClient()).send(new ScanCommand({ TableName: TABLES.recipes })); return (r.Items || []) as Recipe[]; }
-export async function createRecipe(recipe: RecipeInput): Promise<Recipe> { const record = { id: `recipe-${Date.now()}`, ...recipe }; await (await getClient()).send(new PutCommand({ TableName: TABLES.recipes, Item: record })); return record; }
-export async function updateRecipe(id: string, recipe: RecipeInput): Promise<void> { await (await getClient()).send(new PutCommand({ TableName: TABLES.recipes, Item: { id, ...recipe } })); }
+export async function createRecipe(recipe: RecipeInput): Promise<Recipe> { if (recipe.yieldQuantity !== undefined || recipe.yieldUnit !== undefined) await assertAdministrator(); const record = { id: `recipe-${Date.now()}`, ...recipe }; await (await getClient()).send(new PutCommand({ TableName: TABLES.recipes, Item: record })); return record; }
+/** Yield changes are administrator-only (see assertAdministrator). Other edits stay open to all staff. */
+export async function updateRecipe(id: string, recipe: RecipeInput): Promise<void> {
+  const docClient = await getClient();
+  const existing = (await docClient.send(new GetCommand({ TableName: TABLES.recipes, Key: { id } }))).Item as Partial<Recipe> | undefined;
+  if (existing?.yieldQuantity !== recipe.yieldQuantity || existing?.yieldUnit !== recipe.yieldUnit) await assertAdministrator();
+  await docClient.send(new PutCommand({ TableName: TABLES.recipes, Item: { id, ...recipe } }));
+}
 export async function deleteRecipe(id: string): Promise<void> { await (await getClient()).send(new DeleteCommand({ TableName: TABLES.recipes, Key: { id } })); }
 
 /**

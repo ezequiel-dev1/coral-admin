@@ -30,6 +30,8 @@ import {
   type RecipeInput,
 } from "../lib/dynamodb";
 import { capitalize } from "../lib/text";
+import { useIsAdmin } from "../hooks/useIsAdmin";
+import { computeDishCost, formatCost, type CostRecipe, type DishCost } from "../lib/dishCost";
 const blank: RecipeInput = { name: "", category: "main", lines: [] };
 const selectClass =
   "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
@@ -94,8 +96,57 @@ const formatLines = (lines: Recipe["lines"], unitLabel: (unit: string) => string
 const isValidAmount = (a: DraftAmount) =>
   a.quantity.trim() !== "" && parseAmount(a.quantity) > 0 && UNITS.some((u) => u === a.unit);
 
+/** Line-by-line cost of a recipe, nested for supplements, with reasons when it is incomplete. */
+function CostBreakdown({ cost, lang, t, unitLabel }: {
+  cost: DishCost | null;
+  lang: string;
+  t: (key: string, vars?: Record<string, string>) => string;
+  unitLabel: (unit: string) => string;
+}) {
+  if (!cost) return null;
+  const rows = (c: DishCost, depth: number): React.ReactNode[] =>
+    c.lines.flatMap((l, i) => [
+      <li key={`${depth}-${i}-${l.name}`} className="flex flex-wrap items-baseline justify-between gap-x-4" style={{ paddingLeft: depth * 16 }}>
+        <span>
+          {capitalize(l.name)}
+          {l.quantity !== undefined && l.quantity !== "" && <span className="text-[var(--text-muted)]"> · {formatAmount(l.quantity, l.unit)} {unitLabel(l.unit)}</span>}
+        </span>
+        <span className={l.cost == null ? "text-amber-700" : "font-semibold"}>
+          {l.cost == null ? t(`recipes.issue_${l.issue}`) : formatCost(l.cost, lang)}
+        </span>
+      </li>,
+      ...(l.supplement ? rows(l.supplement, depth + 1) : []),
+    ]);
+  return (
+    <section className="rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3" aria-label={t("recipes.costBreakdown")}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong className="text-sm font-bold">{t("recipes.costBreakdown")}</strong>
+        {!cost.complete && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">{t("recipes.incomplete")}</span>}
+      </div>
+      {cost.lines.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--text-muted)]">{t("recipes.noCostLines")}</p>
+      ) : (
+        <ul className="m-0 mt-2 grid list-none gap-1 p-0 text-sm">{rows(cost, 0)}</ul>
+      )}
+      <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-[var(--line)] pt-2 text-sm">
+        <span className="font-bold">{cost.complete ? t("recipes.ingredientCost") : t("recipes.partialCost")}</span>
+        <span className="font-bold">{formatCost(cost.total, lang)}</span>
+      </div>
+      {cost.sellingPrice != null && (
+        <div className="mt-1 grid gap-0.5 text-sm text-[var(--text-muted)]">
+          <div className="flex justify-between gap-2"><span>{t("recipes.sellingPrice")}</span><span>{formatCost(cost.sellingPrice, lang)}</span></div>
+          {cost.foodCostPercent != null && <div className="flex justify-between gap-2"><span>{t("recipes.foodCostPercent")}</span><span>{cost.foodCostPercent.toFixed(1)}%</span></div>}
+          {cost.difference != null && <div className="flex justify-between gap-2"><span>{t("recipes.priceDifference")}</span><span>{formatCost(cost.difference, lang)}</span></div>}
+        </div>
+      )}
+      {cost.sellingPrice == null && <p className="mt-1 text-xs text-[var(--text-muted)]">{t("recipes.noSellingPrice")}</p>}
+      <p className="mt-1 text-xs text-[var(--text-muted)]">{t("recipes.costNote")}</p>
+    </section>
+  );
+}
 export function RecipesPage() {
-  const { t } = useTranslation();
+  const { t, lang } = useTranslation();
+  const isAdmin = useIsAdmin();
   /** Translated unit name ("Kg", "Unidades"); unknown legacy units are shown as saved. */
   const unitLabel = (unit: string) => (UNITS.some((u) => u === unit) ? t(`recipes.unit_${unit}`) : unit);
   const [recipes, setRecipes] = useState<Recipe[]>([]),
@@ -117,7 +168,9 @@ export function RecipesPage() {
     /** "Add on the go" dialog opened from a picker's search row. */
     [quickAdd, setQuickAdd] = useState<{ kind: keyof Draft; name: string } | null>(null),
     [quickAddSaving, setQuickAddSaving] = useState(false),
-    [quickAddError, setQuickAddError] = useState("");
+    [quickAddError, setQuickAddError] = useState(""),
+    /** Supplement yield amount as typed. */
+    [yieldText, setYieldText] = useState("");
   const load = async () => {
     const [r, i, m, c] = await Promise.all([
       fetchRecipes(),
@@ -172,6 +225,7 @@ export function RecipesPage() {
   const openCreate = () => {
     setEditing(null);
     setForm({ ...blank, category });
+    setYieldText("");
     setDraft(emptyDraft());
     setJustSelected(null);
     setActive(null);
@@ -181,6 +235,7 @@ export function RecipesPage() {
   const edit = (r: Recipe) => {
     setEditing(r);
     setForm({ ...r, supplementRecipeIds: r.supplementRecipeIds ?? [] });
+    setYieldText(r.yieldQuantity == null ? "" : trimNumber(r.yieldQuantity));
     setDraft({
       ingredients: Object.fromEntries(
         r.lines
@@ -204,7 +259,9 @@ export function RecipesPage() {
     ...(form.category === "main" ? Object.values(draft.supplements) : []),
   ];
   const amountsValid = selectedAmounts.every(isValidAmount);
-  const canSave = form.name.trim() !== "" && amountsValid;
+  const yieldUnit = form.yieldUnit ?? DEFAULT_UNIT;
+  const yieldValid = yieldText.trim() === "" || (AMOUNT_PATTERN.test(yieldText.trim()) && parseAmount(yieldText) > 0);
+  const canSave = form.name.trim() !== "" && amountsValid && (form.category !== "supplement" || yieldValid);
   /** Recipe whose card is choosing a menu item to link, and the picker's search text. */
   const [linkingRecipe, setLinkingRecipe] = useState<Recipe | null>(null);
   const [linkSearch, setLinkSearch] = useState("");
@@ -220,8 +277,14 @@ export function RecipesPage() {
     const supplementIds = form.category === "main" ? Object.keys(draft.supplements) : [];
     // Lines saved without an ingredient id (older free-text lines) are kept as they were.
     const unlinkedLines = (editing?.lines ?? []).filter((l) => !l.ingredientId);
+    // Yield is numeric and only for supplements. Legacy text `yield` is carried through untouched.
+    const { yieldQuantity: _yq, yieldUnit: _yu, ...formRest } = form;
+    void _yq; void _yu;
+    const yieldNumber = form.category === "supplement" && yieldText.trim() !== "" ? parseAmount(yieldText) : NaN;
+    const hasYield = yieldNumber > 0;
     const payload: RecipeInput = {
-      ...form,
+      ...formRest,
+      ...(hasYield ? { yieldQuantity: yieldNumber, yieldUnit } : {}),
       name: form.name.trim(),
       lines: [
         ...unlinkedLines,
@@ -416,6 +479,27 @@ export function RecipesPage() {
     return map;
   }, [recipes]);
 
+  /** Cost breakdown per saved recipe, recomputed whenever recipes, prices or selling prices change. */
+  const costs = useMemo(() => {
+    const map = new Map<string, DishCost>();
+    for (const r of recipes) {
+      const price = r.category === "main" ? items.find((i) => i.id === r.menuItemId)?.price : undefined;
+      map.set(r.id, computeDishCost(r as CostRecipe, recipes as CostRecipe[], ingredients, price));
+    }
+    return map;
+  }, [recipes, ingredients, items]);
+  /** Cost text for a grid cell or card, with an incomplete badge. */
+  const costBadge = (c: DishCost | undefined) =>
+    !c ? "—" : (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <span>{c.complete || c.total > 0 ? formatCost(c.total, lang) : "—"}</span>
+        {!c.complete && (
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" title={c.issues.map((i) => `${i.line}: ${t(`recipes.issue_${i.code}`)}`).join("\n")}>
+            {t("recipes.incomplete")}
+          </span>
+        )}
+      </span>
+    );
   const cols = useMemo<ColumnDef<Recipe, unknown>[]>(
     () => [
       {
@@ -493,9 +577,28 @@ export function RecipesPage() {
           );
         },
       },
+      {
+        id: "cost",
+        header: t("recipes.cost"),
+        accessorFn: (r) => costs.get(r.id)?.total ?? 0,
+        enableColumnFilter: false,
+        cell: ({ row }) => costBadge(costs.get(row.original.id)),
+      },
+      ...(category === "main"
+        ? [{
+            id: "foodCost",
+            header: t("recipes.foodCost"),
+            accessorFn: (r: Recipe) => costs.get(r.id)?.foodCostPercent ?? -1,
+            enableColumnFilter: false,
+            cell: ({ row }: { row: { original: Recipe } }) => {
+              const p = costs.get(row.original.id)?.foodCostPercent;
+              return p == null ? "—" : `${p.toFixed(1)}%`;
+            },
+          } as ColumnDef<Recipe, unknown>]
+        : []),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, t, category, usedIn, recipes],
+    [items, t, category, usedIn, recipes, costs, lang],
   );
   const visible = recipes.filter((r) => r.category === category),
     supplements = recipes.filter(
@@ -580,6 +683,35 @@ export function RecipesPage() {
             </DialogContent>
           </Dialog>
   );
+  /** Live cost of the recipe being edited, from what is currently typed (not yet saved). */
+  const draftRecipe: CostRecipe = {
+    id: editing?.id ?? "draft",
+    name: form.name,
+    yield: form.yield,
+    yieldQuantity: form.category === "supplement" && yieldValid && yieldText.trim() !== "" ? parseAmount(yieldText) : undefined,
+    yieldUnit: form.category === "supplement" && yieldText.trim() !== "" ? yieldUnit : undefined,
+    supplementRecipeIds: form.category === "main" ? Object.keys(draft.supplements) : [],
+    supplementAmounts: Object.fromEntries(
+      Object.entries(draft.supplements).map(([id, a]) => [id, { quantity: a.quantity.trim() === "" ? "" : parseAmount(a.quantity), unit: a.unit }]),
+    ),
+    lines: [
+      ...(editing?.lines ?? []).filter((l) => !l.ingredientId),
+      ...Object.entries(draft.ingredients).map(([id, a]) => ({
+        ingredientId: id,
+        ingredientName: ingredients.find((i) => i.id === id)?.name ?? id,
+        quantity: a.quantity.trim() === "" ? "" : parseAmount(a.quantity),
+        unit: a.unit,
+      })),
+    ],
+  };
+  const draftCost = open
+    ? computeDishCost(
+        draftRecipe,
+        [...recipes.filter((r) => r.id !== draftRecipe.id), draftRecipe] as CostRecipe[],
+        ingredients,
+        form.category === "main" ? items.find((i) => i.id === form.menuItemId)?.price : undefined,
+      )
+    : null;
   if (open) {
     const supplementName = (id: string) => recipes.find((r) => r.id === id)?.name ?? id;
     const ingredientName = (id: string) =>
@@ -643,6 +775,36 @@ export function RecipesPage() {
               </div>
             )}
           </div>
+          {!isMain && (
+            <div className="grid gap-2 sm:max-w-md">
+              <Label htmlFor="recipe-yield">{t("recipes.yield")}</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="recipe-yield"
+                  inputMode="decimal"
+                  className="h-12 text-base"
+                  value={yieldText}
+                  disabled={!isAdmin}
+                  placeholder="1"
+                  onChange={(e) => { if (AMOUNT_PATTERN.test(e.target.value)) setYieldText(e.target.value); }}
+                />
+                <select
+                  className={selectClass}
+                  style={{ height: 48, fontSize: 16, maxWidth: 140 }}
+                  aria-label={t("recipes.yieldUnit")}
+                  value={yieldUnit}
+                  disabled={!isAdmin}
+                  onChange={(e) => setForm({ ...form, yieldUnit: e.target.value })}
+                >
+                  {UNITS.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+                </select>
+              </div>
+              {form.yield?.trim() && (
+                <p className="text-xs text-amber-700">{t("recipes.yieldNeedsReview", { text: form.yield })}</p>
+              )}
+              {!isAdmin && <p className="text-xs text-[var(--text-muted)]">{t("recipes.yieldAdminOnly")}</p>}
+            </div>
+          )}
           <div className="rounded-[10px] border border-[var(--line)] bg-[var(--surface)] px-4 py-3">
             <button
               type="button"
@@ -694,6 +856,8 @@ export function RecipesPage() {
             </section>
           </div>
           {!amountsValid && <p className="text-sm text-destructive">{t("recipes.amountRequired")}</p>}
+          {!yieldValid && <p className="text-sm text-destructive">{t("recipes.yieldInvalid")}</p>}
+          <CostBreakdown cost={draftCost} lang={lang} t={t} unitLabel={unitLabel} />
         </div>
         {quickAddDialog}
       </div>
@@ -765,6 +929,10 @@ export function RecipesPage() {
                     <div className="recipe-mobile-wide">
                       <dt>{t("recipes.ingredients")}</dt>
                       <dd>{formatLines(r.lines, unitLabel) || "—"}</dd>
+                    </div>
+                    <div className="recipe-mobile-wide">
+                      <dt>{t("recipes.cost")}</dt>
+                      <dd>{costBadge(costs.get(r.id))}</dd>
                     </div>
                   </dl>
 </div>
