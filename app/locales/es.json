@@ -725,6 +725,17 @@
       "unitIncompatible": "Esta unidad no coincide con la unidad de compra. Agrega una conversión o elige una unidad compatible.",
       "purchaseUnitRequired": "Elige primero el tipo de unidad.",
       "conversionInvalid": "Ingresa ambas cantidades mayores que 0 y dos unidades distintas."
+    },
+    "lowStock": {
+      "title": "Stock bajo",
+      "none": "Ningún ingrediente está en su mínimo o por debajo.",
+      "line": "{{stock}} en existencia, mínimo {{minimum}}",
+      "incompleteTitle": "Configuración incompleta",
+      "incompleteNone": "Todos los ingredientes con mínimo tienen existencia registrada.",
+      "stockMissing": "Existencia sin registrar",
+      "unitsMismatch": "Las unidades no coinciden",
+      "badgeLow": "Stock bajo",
+      "badgeIncomplete": "Incompleto"
     }
   },
   "providers": {

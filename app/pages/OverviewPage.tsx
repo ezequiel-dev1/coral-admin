@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useTranslation } from "../i18n/LanguageProvider";
-import { fetchOrders, type Order } from "../lib/dynamodb";
+import { fetchOrders, fetchMenuIngredients, type MenuIngredient, type Order } from "../lib/dynamodb";
+import { LowStockPanel } from "./LowStockPanel";
 import { SEATING_SPOTS, SeatingChart } from "./SeatingChart";
 import { tableName } from "../lib/tableName";
 import { authedFetch } from "../lib/apiFetch";
@@ -61,6 +62,8 @@ export function OverviewPage() {
   const [greeting, setGreeting] = useState("");
   const [allOrders, setAllOrders] = useState<Order[]>([]);
   const [ratings, setRatings] = useState<Rating[]>([]);
+  const [ingredients, setIngredients] = useState<MenuIngredient[]>([]);
+  const [ingredientsLoading, setIngredientsLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
@@ -70,6 +73,14 @@ export function OverviewPage() {
         if (!cancelled) setAllOrders(ords);
       } catch (err) {
         console.error("Failed to load orders for overview:", err);
+      }
+      try {
+        const ings = await fetchMenuIngredients({ allowCache: false });
+        if (!cancelled) setIngredients(ings);
+      } catch (err) {
+        console.error("Failed to load ingredients for overview:", err);
+      } finally {
+        if (!cancelled) setIngredientsLoading(false);
       }
       try {
         const res = await authedFetch("/api/feedback", { cache: "no-store" });
@@ -208,6 +219,9 @@ export function OverviewPage() {
         </aside>
       </section>
 
+      <div className="mt-6">
+        <LowStockPanel items={ingredients} loading={ingredientsLoading} />
+      </div>
       <section className="orders-card">
         <div className="card-head">
           <div><p className="eyebrow">{t("overview.kitchen")}</p><h2>{t("overview.ordersInProgress")} <span>{stats.inProgress.length}</span></h2></div>

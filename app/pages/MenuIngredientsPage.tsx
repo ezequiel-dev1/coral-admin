@@ -5,6 +5,7 @@ import { useTranslation } from "../i18n/LanguageProvider";
 import { useIsAdmin } from "../hooks/useIsAdmin";
 import { CoralDataGrid, ColumnDef } from "@/components/ui/data-grid";
 import { Badge } from "@/components/ui/badge";
+import { LowStockPanel } from "./LowStockPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,7 +31,7 @@ import {
   IngredientUnitType,
 } from "../lib/dynamodb";
 import { capitalize } from "../lib/text";
-import { costOfAmount, formatMoney, unitCost } from "../lib/inventory";
+import { costOfAmount, formatMoney, stockStatus, unitCost } from "../lib/inventory";
 import {
   ALL_UNITS,
   formatQuantity,
@@ -293,6 +294,12 @@ export function MenuIngredientsPage() {
   const formInvalid = Object.keys(inventory.errors).length > 0;
   const fieldId = useId();
   const notConfigured = t("menuIngredients.notConfigured");
+  const stockBadge = (i: MenuIngredient) => {
+    const status = stockStatus(i);
+    if (status === "low") return <Badge variant="destructive">{t("menuIngredients.lowStock.badgeLow")}</Badge>;
+    if (status === "unconfigured") return <Badge variant="secondary">{t("menuIngredients.lowStock.badgeIncomplete")}</Badge>;
+    return null;
+  };
   const quantityText = (q?: Quantity | null) => (q ? formatQuantity(q, lang) : notConfigured);
   /** "$120.00 / kg" or "Not configured". A price of 0 is a real cost. */
   const unitCostText = (i: Pick<MenuIngredient, "unitSize" | "unitType" | "price">) => {
@@ -509,7 +516,12 @@ export function MenuIngredientsPage() {
         size: 130,
         accessorFn: (i) => i.stock?.quantity ?? null,
         sortUndefined: "last",
-        cell: ({ row }) => quantityText(row.original.stock),
+        cell: ({ row }) => (
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {quantityText(row.original.stock)}
+            {stockBadge(row.original)}
+          </span>
+        ),
       },
       {
         id: "minimum",
@@ -584,6 +596,7 @@ export function MenuIngredientsPage() {
         )}
       </div>
 
+      <LowStockPanel items={items} loading={loading} />
       <div className="ingredients-desktop-grid">
         <CoralDataGrid
           data={items}
@@ -661,7 +674,7 @@ export function MenuIngredientsPage() {
                     <div><dt>{t("menuIngredients.unitSize")}</dt><dd>{item.unitSize == null ? "—" : `${formatUnitSize(item.unitSize)}${item.unitType ? ` ${t(`menuIngredients.unit_${item.unitType}`)}` : ""}`}</dd></div>
                     <div><dt>{t("menuIngredients.price")}</dt><dd>{item.price == null ? "—" : `$${item.price.toFixed(2)}`}</dd></div>
                     <div><dt>{t("menuIngredients.unitCost")}</dt><dd>{unitCostText(item)}</dd></div>
-                    <div><dt>{t("menuIngredients.stock")}</dt><dd>{quantityText(item.stock)}</dd></div>
+                    <div><dt>{t("menuIngredients.stock")}</dt><dd className="flex flex-wrap items-center gap-2">{quantityText(item.stock)}{stockBadge(item)}</dd></div>
                     <div><dt>{t("menuIngredients.minimum")}</dt><dd>{quantityText(item.minimum)}</dd></div>
                     {item.notes && (
                       <div className="ingredient-mobile-wide"><dt>{t("menuIngredients.notes")}</dt><dd>{item.notes}</dd></div>

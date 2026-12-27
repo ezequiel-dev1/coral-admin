@@ -725,6 +725,17 @@
       "unitIncompatible": "This unit does not match the purchase unit. Add a conversion or pick a compatible unit.",
       "purchaseUnitRequired": "Choose the unit type first.",
       "conversionInvalid": "Enter both amounts above 0 and two different units."
+    },
+    "lowStock": {
+      "title": "Low stock",
+      "none": "No ingredients are at or below their minimum.",
+      "line": "{{stock}} on hand, minimum {{minimum}}",
+      "incompleteTitle": "Incomplete setup",
+      "incompleteNone": "All ingredients with a minimum have stock set.",
+      "stockMissing": "Stock not set",
+      "unitsMismatch": "Units do not match",
+      "badgeLow": "Low stock",
+      "badgeIncomplete": "Incomplete"
     }
   },
   "providers": {
