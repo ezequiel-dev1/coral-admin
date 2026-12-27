@@ -61,6 +61,7 @@
     "dishSales": "Ventas de platillos",
     "tips": "Propinas",
     "assets": "Activos",
+    "purchases": "Control de gastos",
     "quotes": "Cotizaciones",
     "printQueue": "Cola de impresión"
   },
@@ -1327,6 +1328,39 @@
     "issue_cyclicSupplement": "El complemento se refiere a sí mismo",
     "issue_supplementNotFound": "Complemento no encontrado",
     "issue_supplementIncomplete": "El costo del complemento está incompleto"
+  },
+  "purchases": {
+    "title": "Control de gastos",
+    "subtitle": "Compras en tiendas, un renglón por producto",
+    "add": "Agregar compra",
+    "edit": "Editar compra",
+    "date": "Fecha",
+    "store": "Tienda",
+    "description": "Descripción",
+    "category": "Categoría",
+    "quantity": "Cant.",
+    "unitPrice": "Precio unitario",
+    "total": "Total",
+    "notes": "Notas",
+    "records": "renglones",
+    "confirmDelete": "¿Eliminar este renglón de compra?",
+    "save": "Guardar",
+    "saveAndAdd": "Guardar y agregar otro",
+    "saving": "Guardando...",
+    "cancel": "Cancelar",
+    "grandTotal": "Total",
+    "storePlaceholder": "ej. Calimax",
+    "descriptionPlaceholder": "ej. Puré de tomate",
+    "saveError": "No se pudo guardar la compra.",
+    "categories": {
+      "ingredients": "Insumos",
+      "beverages": "Bebidas",
+      "disposables": "Desechables",
+      "cleaning": "Limpieza",
+      "stationery": "Papelería",
+      "employees": "Despensa empleados",
+      "other": "Otros"
+    }
   },
   "assets": {
     "title": "Activos",

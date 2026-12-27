@@ -20,6 +20,7 @@ import { DishSalesReportPage } from "./pages/DishSalesReportPage";
 import { RecipesPage } from "./pages/RecipesPage";
 import { AssetsPage } from "./pages/AssetsPage";
 import { QuotesPage } from "./pages/QuotesPage";
+import { PurchasesPage } from "./pages/PurchasesPage";
 import { PrintQueuePage } from "./pages/PrintQueuePage";
 import { fetchPrintAlerts, type PrintAlert } from "./lib/printQueueApi";
 import { ageParts } from "./lib/printQueueFormat";
@@ -50,6 +51,7 @@ import {
   Soup,
   MonitorPause,
   Printer,
+  ShoppingBasket,
 } from "lucide-react";
 
 const SIDEBAR_STORAGE_KEY = "coral-sidebar-open";
@@ -68,7 +70,7 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Print Queue"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Purchases", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -259,6 +261,7 @@ export function Dashboard() {
     { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
     { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
+    { key: "Purchases", group: "Management", administrator: true, label: t("nav.purchases"), icon: ShoppingBasket, public: false },
     { key: "Print Queue", group: "Management", printQueue: true, label: t("nav.printQueue"), icon: Printer, public: false },
   ];
 
@@ -425,6 +428,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}
+          {isAdministrator && activeTab === "Purchases" && <PurchasesPage />}
           {canViewPrintQueue && activeTab === "Print Queue" && <PrintQueuePage />}
         </div>
         <Dialog open={uatSettingsOpen} onOpenChange={setUatSettingsOpen}>

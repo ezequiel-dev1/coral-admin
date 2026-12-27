@@ -661,6 +661,52 @@ export async function deleteLedgerEntry(id: string): Promise<void> {
   );
 }
 
+// --- Purchases (one item per purchased line) ---
+export type Purchase = {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  store: string;
+  description: string;
+  /** One of PURCHASE_CATEGORIES */
+  category: string;
+  quantity: string;
+  unitPrice: string;
+  /** Amount actually paid for the line; the source of truth for reports. */
+  total: string;
+  notes: string;
+};
+export type PurchaseInput = Omit<Purchase, "id">;
+export async function fetchPurchases(): Promise<Purchase[]> {
+  const docClient = await getClient();
+  const items: Purchase[] = [];
+  let startKey: Record<string, unknown> | undefined;
+  do {
+    const result = await docClient.send(
+      new ScanCommand({ TableName: TABLES.purchases, ExclusiveStartKey: startKey })
+    );
+    items.push(...((result.Items || []) as Purchase[]));
+    startKey = result.LastEvaluatedKey;
+  } while (startKey);
+  return items;
+}
+export async function createPurchase(input: PurchaseInput): Promise<Purchase> {
+  const docClient = await getClient();
+  const id = `pur-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const item: Purchase = { id, ...input };
+  await docClient.send(new PutCommand({ TableName: TABLES.purchases, Item: item }));
+  return item;
+}
+export async function updatePurchase(id: string, input: PurchaseInput): Promise<void> {
+  const docClient = await getClient();
+  await docClient.send(
+    new PutCommand({ TableName: TABLES.purchases, Item: { id, ...input } })
+  );
+}
+export async function deletePurchase(id: string): Promise<void> {
+  const docClient = await getClient();
+  await docClient.send(new DeleteCommand({ TableName: TABLES.purchases, Key: { id } }));
+}
 // --- Orders (in-person checkout) ---
 
 /** A chosen variant/modifier option on an order line (size, topping, side...). */

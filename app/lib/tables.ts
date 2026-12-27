@@ -36,4 +36,5 @@ export const TABLES = {
   kitchenPrintJobs: `${prefix}kitchen-print-jobs`,
   kitchenPrinterStatus: `${prefix}kitchen-printer-status`,
   auditEvents: `${prefix}audit-events`,
+  purchases: `${prefix}purchases`,
 } as const;

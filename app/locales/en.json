@@ -61,6 +61,7 @@
     "dishSales": "Dish Sales",
     "tips": "Tips",
     "assets": "Assets",
+    "purchases": "Expense Control",
     "quotes": "Quotes",
     "printQueue": "Print Queue"
   },
@@ -1327,6 +1328,39 @@
     "issue_cyclicSupplement": "Supplement loops back to itself",
     "issue_supplementNotFound": "Supplement not found",
     "issue_supplementIncomplete": "Supplement cost is incomplete"
+  },
+  "purchases": {
+    "title": "Expense Control",
+    "subtitle": "Store purchases, one line per item",
+    "add": "Add purchase",
+    "edit": "Edit purchase",
+    "date": "Date",
+    "store": "Store",
+    "description": "Description",
+    "category": "Category",
+    "quantity": "Qty",
+    "unitPrice": "Unit price",
+    "total": "Total",
+    "notes": "Notes",
+    "records": "lines",
+    "confirmDelete": "Delete this purchase line?",
+    "save": "Save",
+    "saveAndAdd": "Save and add another",
+    "saving": "Saving...",
+    "cancel": "Cancel",
+    "grandTotal": "Total",
+    "storePlaceholder": "e.g. Calimax",
+    "descriptionPlaceholder": "e.g. Tomato puree",
+    "saveError": "Could not save the purchase.",
+    "categories": {
+      "ingredients": "Ingredients",
+      "beverages": "Beverages",
+      "disposables": "Disposables",
+      "cleaning": "Cleaning",
+      "stationery": "Stationery",
+      "employees": "Employee groceries",
+      "other": "Other"
+    }
   },
   "assets": {
     "title": "Assets",

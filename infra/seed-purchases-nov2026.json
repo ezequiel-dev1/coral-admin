@@ -1,0 +1,922 @@
+[
+ {
+  "date": "2026-11-04",
+  "store": "Ofice Depot",
+  "description": "Cinta 550 18x33",
+  "category": "stationery",
+  "quantity": "1",
+  "unitPrice": "47.00",
+  "total": "47.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Ofice Depot",
+  "description": "Tabla TechMakro Vino",
+  "category": "stationery",
+  "quantity": "1",
+  "unitPrice": "44.00",
+  "total": "44.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Harina de T",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "27.50",
+  "total": "27.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Queso Panela",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "57.90",
+  "total": "57.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Aguacate",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "29.90",
+  "total": "29.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Pure tomate",
+  "category": "ingredients",
+  "quantity": "4",
+  "unitPrice": "7.50",
+  "total": "30.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Pasta fettuchini",
+  "category": "ingredients",
+  "quantity": "3",
+  "unitPrice": "23.90",
+  "total": "71.70",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Flactea uht",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "20.00",
+  "total": "20.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Azucar",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "28.50",
+  "total": "28.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Pechuga",
+  "category": "ingredients",
+  "quantity": "1.662",
+  "unitPrice": "95.90",
+  "total": "159.39",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-04",
+  "store": "Calimax",
+  "description": "Huevo blanco",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "91.90",
+  "total": "91.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Grano de Oro",
+  "description": "Vinagre",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "26.00",
+  "total": "26.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Todo para pasteles",
+  "description": "Colorante",
+  "category": "ingredients",
+  "quantity": "2",
+  "unitPrice": "49.00",
+  "total": "98.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Calimax",
+  "description": "Achiote",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "17.90",
+  "total": "17.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Calimax",
+  "description": "Canela",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "24.90",
+  "total": "24.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Calimax",
+  "description": "Comino",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "19.50",
+  "total": "19.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Calimax",
+  "description": "Naranja",
+  "category": "ingredients",
+  "quantity": "0.295",
+  "unitPrice": "35.90",
+  "total": "10.59",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Calimax",
+  "description": "Piña",
+  "category": "ingredients",
+  "quantity": "2.1",
+  "unitPrice": "31.90",
+  "total": "66.99",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-05",
+  "store": "Venecia",
+  "description": "pan (3 piezas)",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "52.00",
+  "total": "52.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Oxxo",
+  "description": "Topochico",
+  "category": "beverages",
+  "quantity": "2",
+  "unitPrice": "22.00",
+  "total": "44.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Oxxo",
+  "description": "coca cola",
+  "category": "beverages",
+  "quantity": "1",
+  "unitPrice": "24.50",
+  "total": "24.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Grano de Oro",
+  "description": "Masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "90.00",
+  "total": "90.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Calimax",
+  "description": "agua mineral",
+  "category": "beverages",
+  "quantity": "2",
+  "unitPrice": "24.50",
+  "total": "49.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Calimax",
+  "description": "Pierna pollo",
+  "category": "ingredients",
+  "quantity": "2.048",
+  "unitPrice": "60.90",
+  "total": "124.72",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-06",
+  "store": "Calimax",
+  "description": "Bolillo",
+  "category": "ingredients",
+  "quantity": "4",
+  "unitPrice": "35.60",
+  "total": "142.40",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Pure tomate",
+  "category": "ingredients",
+  "quantity": "4",
+  "unitPrice": "30.00",
+  "total": "120.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Pasta fettuchini",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "26.00",
+  "total": "26.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Media crema",
+  "category": "ingredients",
+  "quantity": "2",
+  "unitPrice": "45.00",
+  "total": "90.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Leche evaporada",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.90",
+  "total": "21.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Media crema",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "19.50",
+  "total": "19.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Arroz",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "35.00",
+  "total": "35.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Frijol mayo",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "51.90",
+  "total": "51.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Molida sirl",
+  "category": "ingredients",
+  "quantity": "2",
+  "unitPrice": "195.80",
+  "total": "391.60",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "Puvhuga sin hueso",
+  "category": "ingredients",
+  "quantity": "1.152",
+  "unitPrice": "92.05",
+  "total": "106.04",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "pierna de c",
+  "category": "ingredients",
+  "quantity": "1.28",
+  "unitPrice": "115.07",
+  "total": "147.29",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "chuleta ahumada",
+  "category": "ingredients",
+  "quantity": "0.666",
+  "unitPrice": "63.20",
+  "total": "42.09",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "chuleta ahumada",
+  "category": "ingredients",
+  "quantity": "0.696",
+  "unitPrice": "66.05",
+  "total": "45.97",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "pepino",
+  "category": "ingredients",
+  "quantity": "0.82",
+  "unitPrice": "19.60",
+  "total": "16.07",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "calabacita",
+  "category": "ingredients",
+  "quantity": "0.945",
+  "unitPrice": "36.76",
+  "total": "34.74",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "tomate",
+  "category": "ingredients",
+  "quantity": "0.555",
+  "unitPrice": "36.02",
+  "total": "19.99",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "zanahoria",
+  "category": "ingredients",
+  "quantity": "0.93",
+  "unitPrice": "18.60",
+  "total": "17.30",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "cebolla",
+  "category": "ingredients",
+  "quantity": "0.66",
+  "unitPrice": "30.95",
+  "total": "20.43",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "chile pasilla",
+  "category": "ingredients",
+  "quantity": "0.665",
+  "unitPrice": "41.56",
+  "total": "27.64",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Calimax",
+  "description": "papa russet",
+  "category": "ingredients",
+  "quantity": "4.49",
+  "unitPrice": "66.90",
+  "total": "300.38",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-10",
+  "store": "Papeleria",
+  "description": "Copias",
+  "category": "stationery",
+  "quantity": "1",
+  "unitPrice": "30.00",
+  "total": "30.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Grano de Oro",
+  "description": "flautas 50pz (empleados)",
+  "category": "employees",
+  "quantity": "1",
+  "unitPrice": "49.00",
+  "total": "49.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Grano de Oro",
+  "description": "Masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Calimax",
+  "description": "Lechuga",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "26.97",
+  "total": "26.97",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Calimax",
+  "description": "Manzana verde",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.02",
+  "total": "21.02",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Calimax",
+  "description": "Aguacate",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "29.90",
+  "total": "29.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-12",
+  "store": "Calimax",
+  "description": "Jicama",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "11.97",
+  "total": "11.97",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-13",
+  "store": "Grano de Oro",
+  "description": "2kg masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "42.00",
+  "total": "42.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-13",
+  "store": "Grano de Oro",
+  "description": "tortillas",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "30.00",
+  "total": "30.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-13",
+  "store": "Grano de Oro",
+  "description": "2 Paquetes Tostadas",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "64.00",
+  "total": "64.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-13",
+  "store": "Calimax",
+  "description": "Aguacate",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "27.90",
+  "total": "27.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-14",
+  "store": "Calimax",
+  "description": "Jabon Liquido",
+  "category": "cleaning",
+  "quantity": "1",
+  "unitPrice": "73.50",
+  "total": "73.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-14",
+  "store": "Calimax",
+  "description": "Aguacate",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "27.90",
+  "total": "27.90",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-14",
+  "store": "Calimax",
+  "description": "Queso",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "265.00",
+  "total": "265.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-14",
+  "store": "Calimax",
+  "description": "Despensa empleados",
+  "category": "employees",
+  "quantity": "1",
+  "unitPrice": "351.20",
+  "total": "351.20",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-17",
+  "store": "Sams",
+  "description": "Queso",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "414.31",
+  "total": "414.31",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-17",
+  "store": "Sams",
+  "description": "Jabon Axion",
+  "category": "cleaning",
+  "quantity": "1",
+  "unitPrice": "162.66",
+  "total": "162.66",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-17",
+  "store": "Sams",
+  "description": "Mayonesa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "279.28",
+  "total": "279.28",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-17",
+  "store": "Grano de Oro",
+  "description": "masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-17",
+  "store": "Don Timo",
+  "description": "Desechables: Vasos y tapas",
+  "category": "disposables",
+  "quantity": "1",
+  "unitPrice": "222.00",
+  "total": "222.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-18",
+  "store": "Calimax",
+  "description": "Empleados",
+  "category": "employees",
+  "quantity": "1",
+  "unitPrice": "769.50",
+  "total": "769.50",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-19",
+  "store": "Grano de Oro",
+  "description": "Tostadas, masa, aguacate & new york",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "450.86",
+  "total": "450.86",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-20",
+  "store": "Don Timo",
+  "description": "Cubiertos y servilletas",
+  "category": "disposables",
+  "quantity": "1",
+  "unitPrice": "144.00",
+  "total": "144.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-20",
+  "store": "El especiero",
+  "description": "semillas cilantro y oregano",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "23.18",
+  "total": "23.18",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-20",
+  "store": "Grano de Oro",
+  "description": "Pure Tomate (3)",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "54.00",
+  "total": "54.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-20",
+  "store": "Grano de Oro",
+  "description": "Masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-21",
+  "store": "Grano de Oro",
+  "description": "masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-21",
+  "store": "Grano de Oro",
+  "description": "masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-24",
+  "store": "Calimax",
+  "description": "Verdura, pure y epazote",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "274.23",
+  "total": "274.23",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-24",
+  "store": "Grano de Oro",
+  "description": "Tortillas y aguacate",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "76.41",
+  "total": "76.41",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-24",
+  "store": "Grano de Oro",
+  "description": "masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "42.00",
+  "total": "42.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-24",
+  "store": "Calimax",
+  "description": "Cerveza, Queso y verdura",
+  "category": "beverages",
+  "quantity": "1",
+  "unitPrice": "463.00",
+  "total": "463.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Grano de Oro",
+  "description": "Tostadas (x3)",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "96.00",
+  "total": "96.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Grano de Oro",
+  "description": "Masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "21.00",
+  "total": "21.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Grano de Oro",
+  "description": "Aguacate, masa y tortillas",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "116.54",
+  "total": "116.54",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Grano de Oro",
+  "description": "New york",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "277.40",
+  "total": "277.40",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Don Timo",
+  "description": "Bolsas y servilletas",
+  "category": "disposables",
+  "quantity": "1",
+  "unitPrice": "140.00",
+  "total": "140.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-25",
+  "store": "Calimax",
+  "description": "Pure y queso",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "47.60",
+  "total": "47.60",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-26",
+  "store": "Grano de Oro",
+  "description": "3kg masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "63.00",
+  "total": "63.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-26",
+  "store": "Don Timo",
+  "description": "Contenedor",
+  "category": "disposables",
+  "quantity": "1",
+  "unitPrice": "300.00",
+  "total": "300.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-26",
+  "store": "Calimax",
+  "description": "3 Cerveza lata",
+  "category": "beverages",
+  "quantity": "1",
+  "unitPrice": "68.00",
+  "total": "68.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-26",
+  "store": "Calimax",
+  "description": "Despensa empleados",
+  "category": "employees",
+  "quantity": "1",
+  "unitPrice": "1299.56",
+  "total": "1299.56",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-26",
+  "store": "Grano de Oro",
+  "description": "Tortilla para flautas",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "37.00",
+  "total": "37.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-27",
+  "store": "Smart&Final",
+  "description": "Cerveza bote",
+  "category": "beverages",
+  "quantity": "1",
+  "unitPrice": "173.80",
+  "total": "173.80",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-27",
+  "store": "Smart&Final",
+  "description": "Capeador para marisco",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "303.00",
+  "total": "303.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-27",
+  "store": "Smart&Final",
+  "description": "Mayonesa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "286.00",
+  "total": "286.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-27",
+  "store": "Smart&Final",
+  "description": "Toalla rollo multiuso",
+  "category": "cleaning",
+  "quantity": "1",
+  "unitPrice": "158.00",
+  "total": "158.00",
+  "notes": ""
+ },
+ {
+  "date": "2026-11-28",
+  "store": "Grano de Oro",
+  "description": "2kg masa",
+  "category": "ingredients",
+  "quantity": "1",
+  "unitPrice": "42.00",
+  "total": "42.00",
+  "notes": ""
+ }
+]
