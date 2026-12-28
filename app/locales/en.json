@@ -101,6 +101,7 @@
       "cash": "Cash",
       "card": "Card",
       "transfer": "Transfer",
+      "courtesy": "Courtesy",
       "other": "Other"
     }
   },
@@ -240,6 +241,7 @@
       "cash": "Cash",
       "card": "Card",
       "transfer": "Transfer",
+      "courtesy": "Courtesy",
       "other": "Other",
       "split": "Split"
     },
@@ -434,6 +436,7 @@
     "payCash": "Cash",
     "payCard": "Card",
     "payTransfer": "Transfer",
+    "payCourtesy": "Courtesy",
     "payOther": "Other",
     "cardPaymentTitle": "Card payment",
     "cardPaymentInstructions": "Charge {{amount}} on the card terminal, then record the approved payment below. A 2.5% processing fee is tracked automatically.",
@@ -1051,6 +1054,7 @@
       "cash": "Cash",
       "card": "Card",
       "transfer": "Transfer",
+      "courtesy": "Courtesy",
       "other": "Other"
     },
     "keep": "Keep",

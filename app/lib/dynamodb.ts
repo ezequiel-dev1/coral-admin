@@ -752,7 +752,7 @@ export type ServiceType = "dine-in" | "takeout" | "platform";
 export type OrderSource = "pos" | "uber-eats" | "platform-ticket";
 export type UberWorkflowStatus = "new" | "preparing" | "completed";
 
-export type PaymentMethod = "cash" | "card" | "transfer" | "other";
+export type PaymentMethod = "cash" | "card" | "transfer" | "courtesy" | "other";
 /** Methods that may be combined in a split payment. */
 export type SplitPaymentMethod = "cash" | "card";
 /**

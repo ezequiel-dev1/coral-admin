@@ -121,10 +121,10 @@ export async function cancelOpenPosOrder(id: string): Promise<void> {
   }));
 }
 
-/** Settle a tablet's offline-safe cash/other payment without touching a check
+/** Settle a tablet's offline-safe cash/courtesy/other payment without touching a check
  * that was already settled through another channel. */
 export async function recordTabletPayment(input: {
-  id: string; tip: number; paymentMethod: "cash" | "other"; paidAt: string;
+  id: string; tip: number; paymentMethod: "cash" | "courtesy" | "other"; paidAt: string;
   amountTendered?: number; changeDue?: number;
 }): Promise<boolean> {
   const existing = await getOrder(input.id);

@@ -7,7 +7,7 @@ import { paymentsOf, round2 } from "../lib/orderPayments";
 import { useTranslation } from "../i18n/LanguageProvider";
 import { ReportRangePicker, dayLabel, defaultRange, rangeBounds, rangeDays, rangeFileLabel } from "./ReportRangePicker";
 
-const METHODS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
+const METHODS: PaymentMethod[] = ["cash", "card", "transfer", "courtesy", "other"];
 // Tip-rate buckets, as a share of the order subtotal. `max` is exclusive.
 const BUCKETS = [
   { key: "none", min: 0, max: 0 },

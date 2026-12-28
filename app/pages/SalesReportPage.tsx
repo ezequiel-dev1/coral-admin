@@ -114,7 +114,7 @@ export function SalesReportPage() {
           </div>}
         </article>
         <article className="report-card payment-card"><div className="card-head"><div><h2>{t("reports.paymentMix")}</h2><p>{t("reports.paymentMixHint")}</p></div></div>
-          <div className="payment-list">{(["cash", "card", "transfer", "other"] as const).map((method) => { const amount = report.payment[method] ?? 0; const percent = report.gross ? Math.round((amount / report.gross) * 100) : 0; return <div key={method}><span><i className={`payment-dot ${method}`} />{t(`reports.payment.${method}`)}</span><b>{money(amount)} <small>{percent}%</small></b></div>; })}</div>
+          <div className="payment-list">{(["cash", "card", "transfer", "courtesy", "other"] as const).map((method) => { const amount = report.payment[method] ?? 0; const percent = report.gross ? Math.round((amount / report.gross) * 100) : 0; return <div key={method}><span><i className={`payment-dot ${method}`} />{t(`reports.payment.${method}`)}</span><b>{money(amount)} <small>{percent}%</small></b></div>; })}</div>
         </article>
       </div>
       <article className="report-card report-items-card"><div className="card-head"><div><h2>{t("reports.topItems")}</h2><p>{t("reports.topItemsHint")}</p></div></div>

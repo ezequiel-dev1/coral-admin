@@ -101,6 +101,7 @@
       "cash": "Efectivo",
       "card": "Tarjeta",
       "transfer": "Transferencia",
+      "courtesy": "Cortesía",
       "other": "Otro"
     }
   },
@@ -240,6 +241,7 @@
       "cash": "Efectivo",
       "card": "Tarjeta",
       "transfer": "Transferencia",
+      "courtesy": "Cortesía",
       "other": "Otro",
       "split": "Dividido"
     },
@@ -434,6 +436,7 @@
     "payCash": "Efectivo",
     "payCard": "Tarjeta",
     "payTransfer": "Transferencia",
+    "payCourtesy": "Cortesía",
     "payOther": "Otro",
     "cardPaymentTitle": "Pago con tarjeta",
     "cardPaymentInstructions": "Cobra {{amount}} en la terminal de tarjeta y registra abajo el pago aprobado. La comisión de 2.5% se registra automáticamente.",
@@ -1051,6 +1054,7 @@
       "cash": "Efectivo",
       "card": "Tarjeta",
       "transfer": "Transferencia",
+      "courtesy": "Cortesía",
       "other": "Otro"
     },
     "keep": "Conservar",

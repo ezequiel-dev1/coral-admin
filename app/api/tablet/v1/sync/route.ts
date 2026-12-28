@@ -77,7 +77,7 @@ function toOrder(value: unknown): Order | null {
   };
 }
 
-function toPayment(value: unknown): { id: string; tip: number; paymentMethod: "cash" | "other"; paidAt: string; amountTendered?: number; changeDue?: number } | null {
+function toPayment(value: unknown): { id: string; tip: number; paymentMethod: "cash" | "courtesy" | "other"; paidAt: string; amountTendered?: number; changeDue?: number } | null {
   if (!value || typeof value !== "object") return null;
   const payment = value as Record<string, unknown>;
   const id = text(payment.orderID, 36);
@@ -86,7 +86,7 @@ function toPayment(value: unknown): { id: string; tip: number; paymentMethod: "c
   const method = payment.paymentMethod;
   const tendered = payment.amountTendered === undefined || payment.amountTendered === null ? undefined : amount(payment.amountTendered);
   const change = payment.changeDue === undefined || payment.changeDue === null ? undefined : amount(payment.changeDue);
-  if (!id || tip === null || !paidAt || Number.isNaN(Date.parse(paidAt)) || (method !== "cash" && method !== "other") || (payment.amountTendered !== undefined && payment.amountTendered !== null && tendered === null) || (payment.changeDue !== undefined && payment.changeDue !== null && change === null)) return null;
+  if (!id || tip === null || !paidAt || Number.isNaN(Date.parse(paidAt)) || (method !== "cash" && method !== "courtesy" && method !== "other") || (payment.amountTendered !== undefined && payment.amountTendered !== null && tendered === null) || (payment.changeDue !== undefined && payment.changeDue !== null && change === null)) return null;
   return { id, tip, paymentMethod: method, paidAt, ...(typeof tendered === "number" ? { amountTendered: tendered } : {}), ...(typeof change === "number" ? { changeDue: change } : {}) };
 }
 

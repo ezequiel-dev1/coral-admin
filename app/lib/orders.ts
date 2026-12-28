@@ -233,7 +233,7 @@ export async function reopenOrder(order: Order): Promise<void> {
   );
 }
 
-export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "transfer", "other"];
+export const PAYMENT_METHODS: PaymentMethod[] = ["cash", "card", "transfer", "courtesy", "other"];
 
 /** A paid order can be corrected only when it has a single payment; split payments are ambiguous. */
 export function canChangePaymentMethod(order: Order): boolean {

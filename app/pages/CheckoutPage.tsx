@@ -1756,6 +1756,7 @@ export function CheckoutPage() {
                 <option value="cash">{t("checkout.payCash")}</option>
                 <option value="card">{t("checkout.payCard")}</option>
                 {!splitMode && <option value="transfer">{t("checkout.payTransfer")}</option>}
+                {!splitMode && <option value="courtesy">{t("checkout.payCourtesy")}</option>}
                 {!splitMode && <option value="other">{t("checkout.payOther")}</option>}
               </select>
             </div>
