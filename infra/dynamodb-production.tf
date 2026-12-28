@@ -13,6 +13,7 @@ locals {
     "menu-ingredients"       = { hash_key = "id", range_key = null }
     "menu-categories"        = { hash_key = "id", range_key = null }
     "recipes"                = { hash_key = "id", range_key = null }
+    "promotions"             = { hash_key = "id", range_key = null }
     "orders"                 = { hash_key = "id", range_key = null }
     "kitchen-print-jobs"     = { hash_key = "idempotencyKey", range_key = null, print_queue_indexes = true }
     "kitchen-printer-status" = { hash_key = "locationId", range_key = null }

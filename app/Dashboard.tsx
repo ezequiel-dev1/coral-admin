@@ -10,6 +10,7 @@ import { UBER_FEATURES_ENABLED } from "./lib/features";
 import { OverviewPage } from "./pages/OverviewPage";
 import { MenuItemsPage } from "./pages/MenuItemsPage";
 import { MenuIngredientsPage } from "./pages/MenuIngredientsPage";
+import { PromotionsPage } from "./pages/PromotionsPage";
 import { MenuCategoriesPage } from "./pages/MenuCategoriesPage";
 import { CheckoutPage } from "./pages/CheckoutPage";
 import { OrdersPage } from "./pages/OrdersPage";
@@ -34,6 +35,7 @@ import {
   UtensilsCrossed,
   Carrot,
   Tags,
+  BadgePercent,
   Users,
   Package,
   FileText,
@@ -70,7 +72,7 @@ export function Dashboard() {
   const { lang, setLang, t } = useTranslation();
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
-  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Employees", "Assets", "Quotes", "Expense Control", "Print Queue"];
+  const validTabs = ["Overview", "Orders", "Checkout", "Overall Sales", "Dish Sales", "Tips", "Menu Items", "Menu Ingredients", "Recipes", "Menu Categories", "Promotions", "Employees", "Assets", "Quotes", "Expense Control", "Print Queue"];
 
   function getTabFromHash(): string {
     if (typeof window === "undefined") return "Overview";
@@ -260,6 +262,7 @@ export function Dashboard() {
     { key: "Menu Ingredients", group: "Menu", administrator: true, label: t("nav.menuIngredients"), icon: Carrot, public: false },
     { key: "Menu Categories", group: "Menu", administrator: true, label: t("nav.menuCategories"), icon: Tags, public: false },
     { key: "Recipes", group: "Menu", administrator: true, label: t("nav.recipes"), icon: ClipboardList, public: false },
+    { key: "Promotions", group: "Menu", administrator: true, manager: true, label: t("nav.promotions"), icon: BadgePercent, public: false },
     { key: "Employees", group: "Management", administrator: true, label: t("nav.employees"), icon: Users, public: false },
     { key: "Assets", group: "Management", label: t("nav.assets"), icon: Package, public: false },
     { key: "Quotes", group: "Management", label: t("nav.quotes"), icon: FileText, public: false },
@@ -275,7 +278,7 @@ export function Dashboard() {
   // If the requested tab isn't allowed for this user, fall back to their first available tab.
   const activeTab = navItems.some((i) => i.key === tab) ? tab : navItems[0]?.key ?? tab;
   // Sidebar entries: grouped pages nest under one parent that stays open while one of its pages is active.
-  // Pages inside a group are sorted alphabetically by their label in the current language.
+  // Pages inside a group are sorted alphabetically by label, except Menu, which has a fixed order.
   type NavLeaf = (typeof navItems)[number];
   type SidebarEntry =
     | { kind: "item"; key: string; label: string; item: NavLeaf }
@@ -297,7 +300,12 @@ export function Dashboard() {
     if (existing && existing.kind === "group") existing.children.push(item);
     else sidebarEntries.push({ kind: "group", key: group, ...groupMeta[group], children: [item] });
   }
-  for (const entry of sidebarEntries) if (entry.kind === "group") entry.children.sort(byLabel);
+  const menuOrder = ["Menu Items", "Menu Ingredients", "Recipes", "Menu Categories", "Promotions"];
+  for (const entry of sidebarEntries) {
+    if (entry.kind !== "group") continue;
+    if (entry.key === "Menu") entry.children.sort((a, b) => menuOrder.indexOf(a.key) - menuOrder.indexOf(b.key));
+    else entry.children.sort(byLabel);
+  }
   // Top-level entries keep their defined order, except Management and then Reports, which always go last.
   for (const last of ["Management", "Reports"]) {
     const at = sidebarEntries.findIndex((e) => e.kind === "group" && e.key === last);
@@ -427,6 +435,7 @@ export function Dashboard() {
           {isAdministrator && activeTab === "Menu Ingredients" && <MenuIngredientsPage />}
           {isAdministrator && activeTab === "Menu Categories" && <MenuCategoriesPage />}
           {isAdministrator && activeTab === "Recipes" && <RecipesPage />}
+          {(isAdministrator || isManager) && activeTab === "Promotions" && <PromotionsPage />}
           {isAdministrator && activeTab === "Employees" && <EmployeesPage />}
           {isPrivileged && activeTab === "Assets" && <AssetsPage />}
           {isPrivileged && activeTab === "Quotes" && <QuotesPage />}

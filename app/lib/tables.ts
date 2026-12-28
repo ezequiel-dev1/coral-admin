@@ -25,6 +25,7 @@ export const TABLES = {
   menuIngredients: `${prefix}menu-ingredients`,
   menuCategories: `${prefix}menu-categories`,
   recipes: `${prefix}recipes`,
+  promotions: `${prefix}promotions`,
   ledger: `${prefix}ledger`,
   orders: `${prefix}orders`,
   feedback: `${prefix}feedback`,

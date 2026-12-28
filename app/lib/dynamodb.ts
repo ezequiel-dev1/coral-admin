@@ -486,6 +486,54 @@ export async function deleteMenuIngredient(id: string): Promise<void> {
   );
 }
 
+// --- Promotions ---
+export type PromotionType = "two_for_one";
+export type PromotionStatus = "active" | "disabled" | "awaiting_approval" | "denied";
+export type Promotion = {
+  id: string;
+  /** Generated from the type and dish when saved, e.g. "2x1 Tacos de Pescado". */
+  name: string;
+  notes: string;
+  /** "two_for_one": buy one, get one free on the selected dish. */
+  type: PromotionType;
+  /** Category (MenuCategory.id) of the selected dish. */
+  categoryId: string;
+  /** The dish (MenuItem.id) the promotion applies to. */
+  dishId: string;
+  /** Dates as YYYY-MM-DD. */
+  validFrom: string;
+  validTo: string;
+  status: PromotionStatus;
+  createdBy: string;
+  updatedBy: string;
+  /** Who last approved or denied the promotion. Empty until a decision is made. */
+  approvedBy: string;
+  /** Notes the approving Administrator left with the decision. Required when denied. */
+  decisionNotes?: string;
+};
+export type PromotionInput = Omit<Promotion, "id">;
+/** Today as YYYY-MM-DD in the browser's local time. */
+export const localDateString = (d: Date = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** A promotion applies only when it is approved (status "active") and `on` falls within validFrom..validTo, inclusive. */
+export function isPromotionInEffect(p: Pick<Promotion, "status" | "validFrom" | "validTo">, on: string = localDateString()): boolean {
+  return p.status === "active" && p.validFrom <= on && on <= p.validTo;
+}
+export async function fetchPromotions(): Promise<Promotion[]> {
+  const result = await (await getClient()).send(new ScanCommand({ TableName: TABLES.promotions }));
+  return ((result.Items || []) as Promotion[]).sort((a, b) => b.validFrom.localeCompare(a.validFrom) || a.name.localeCompare(b.name));
+}
+export async function createPromotion(input: PromotionInput): Promise<Promotion> {
+  const record: Promotion = { id: `promotion-${Date.now()}`, ...input };
+  await (await getClient()).send(new PutCommand({ TableName: TABLES.promotions, Item: record }));
+  return record;
+}
+export async function updatePromotion(id: string, input: PromotionInput): Promise<void> {
+  await (await getClient()).send(new PutCommand({ TableName: TABLES.promotions, Item: { id, ...input } }));
+}
+export async function deletePromotion(id: string): Promise<void> {
+  await (await getClient()).send(new DeleteCommand({ TableName: TABLES.promotions, Key: { id } }));
+}
 // --- Menu Categories ---
 export type MenuCategory = {
   id: string;

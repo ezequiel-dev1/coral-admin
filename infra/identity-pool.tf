@@ -84,6 +84,7 @@ resource "aws_iam_role_policy" "dynamodb_access" {
             aws_dynamodb_table.menu_ingredients.arn,
             aws_dynamodb_table.menu_categories.arn,
             aws_dynamodb_table.recipes.arn,
+            aws_dynamodb_table.promotions.arn,
             aws_dynamodb_table.orders.arn,
             aws_dynamodb_table.reservations.arn,
             aws_dynamodb_table.employees.arn,
