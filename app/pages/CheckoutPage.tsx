@@ -35,6 +35,7 @@ import {
   X,
   DollarSign,
   Inbox,
+  ArrowLeft,
 } from "lucide-react";
 import {
   fetchOrders,
@@ -73,7 +74,7 @@ import {
   cardPaymentFees,
   paymentCharge as paymentChargeOf,
   paymentsOf,
-  validateNewPayment,
+  validateSplitAllocation,
 } from "../lib/orderPayments";
 import { useIsTouchDevice } from "./IngredientPicker";
 import { SplitCheckDialog, type SplitBucketResult } from "./SplitCheckDialog";
@@ -118,6 +119,10 @@ type CartLine = OrderLineItem;
 /** Marketplace orders are dispatched from the Uber board, never settled here. */
 function checkoutOrders(orders: Order[]): Order[] {
   return orders.filter((order) => order.source !== "uber-eats");
+}
+
+function splitErrorKey(reason: string) {
+  return reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired";
 }
 
 export function CheckoutPage() {
@@ -184,8 +189,8 @@ export function CheckoutPage() {
   const [mergingChecks, setMergingChecks] = useState(false);
   // Split payment (cash + card by amount): toggle, this payment's amount, and card-declined notice.
   const [splitMode, setSplitMode] = useState(false);
-  const [splitAmountInput, setSplitAmountInput] = useState("");
-  const [cardDeclined, setCardDeclined] = useState(false);
+  const [cashAmountInput, setCashAmountInput] = useState("");
+  const [cardAmountInput, setCardAmountInput] = useState("");
   const [paymentMsg, setPaymentMsg] = useState<string | null>(null);
   // Id of the payment being recorded; reused on retry so a lost response can be detected.
   const paymentAttemptId = useRef<string | null>(null);
@@ -388,8 +393,8 @@ export function CheckoutPage() {
   }
   function resetSplitPayment() {
     setSplitMode(false);
-    setSplitAmountInput("");
-    setCardDeclined(false);
+    setCashAmountInput("");
+    setCardAmountInput("");
     setPaymentMsg(null);
     paymentAttemptId.current = null;
   }
@@ -464,16 +469,23 @@ export function CheckoutPage() {
   const paidSoFar = activeCheck ? amountPaid(activeCheck) : 0;
   const itemsLocked = paidSoFar > 0;
   const checkBase = Math.round((subtotal + tax) * 100) / 100;
-  const splitAmountParsed = useMemo(() => {
-    const num = parseFloat((splitAmountInput || "").replace(/[^0-9.]/g, ""));
+  const parseAmount = (input: string) => {
+    const num = parseFloat((input || "").replace(/[^0-9.]/g, ""));
     return isNaN(num) ? 0 : Math.round(num * 100) / 100;
-  }, [splitAmountInput]);
+  };
+  // Split payment: the cash and card amounts are entered side by side and recorded together.
+  // The cash field is typed in the selected currency; everything downstream is MXN.
+  const cashEntered = useMemo(() => parseAmount(cashAmountInput), [cashAmountInput]);
+  const cashAmountParsed = useMemo(
+    () => (currency === "USD" ? (rate ? Math.round(cashEntered * rate.rate * 100) / 100 : 0) : cashEntered),
+    [cashEntered, currency, rate]
+  );
+  const cardAmountParsed = useMemo(() => parseAmount(cardAmountInput), [cardAmountInput]);
+  const splitAllocated = Math.round((cashAmountParsed + cardAmountParsed) * 100) / 100;
   // A split payment's percentage tip is on the pre-tax share of that payment's amount; otherwise on the subtotal.
   const splitBalanceBase = itemsLocked && activeCheck ? balanceDue(activeCheck) : checkBase;
   const tipBase = splitMode
-    ? Math.round(
-        (splitAmountInput ? Math.min(splitAmountParsed, splitBalanceBase) : splitBalanceBase) * (checkBase > 0 ? subtotal / checkBase : 1) * 100
-      ) / 100
+    ? Math.round(splitBalanceBase * (checkBase > 0 ? subtotal / checkBase : 1) * 100) / 100
     : subtotal;
   const tip = useMemo(() => {
     if (tipPct !== null) return Math.round(tipBase * tipPct * 100) / 100;
@@ -488,34 +500,48 @@ export function CheckoutPage() {
   const paymentTip = splitMode ? tip : 0;
   const orderTotal = itemsLocked && activeCheck ? activeCheck.total : splitMode ? checkBase : total;
   const balance = itemsLocked && activeCheck ? balanceDue(activeCheck) : orderTotal;
-  // MXN applied to the balance by this payment: the whole balance unless splitting by amount.
-  // An amount above the balance is allowed: only the balance is applied, the rest covers the tip or is change.
-  const paymentAmount = splitMode && splitAmountInput ? Math.min(splitAmountParsed, balance) : balance;
-  const splitExcess = splitMode && splitAmountInput ? Math.max(Math.round((splitAmountParsed - balance) * 100) / 100, 0) : 0;
-  // MXN collected by this payment (amount plus its tip).
+  // Split mode: the cash and card fields are what the customer hands over, so together they cover the
+  // balance plus the tip. The tip is shared in proportion to those amounts; the rest of each goes to the balance.
+  const balanceWithTip = Math.round((balance + paymentTip) * 100) / 100;
+  const cashTip =
+    !splitMode || cashAmountParsed <= 0
+      ? 0
+      : cardAmountParsed <= 0
+        ? paymentTip
+        : Math.round(paymentTip * (cashAmountParsed / splitAllocated) * 100) / 100;
+  const cardTip = !splitMode || cardAmountParsed <= 0 ? 0 : Math.round((paymentTip - cashTip) * 100) / 100;
+  const cashApplied = Math.round((cashAmountParsed - cashTip) * 100) / 100;
+  const cardApplied = Math.round((cardAmountParsed - cardTip) * 100) / 100;
+  // MXN applied to the balance by this transaction: the whole balance, or the cash + card amounts less the tip.
+  const paymentAmount = splitMode ? Math.round((cashApplied + cardApplied) * 100) / 100 : balance;
+  // MXN collected by this transaction (amount plus tip), and by each of its payments.
   const paymentCharge = Math.round((paymentAmount + paymentTip) * 100) / 100;
+  const cashCharge = splitMode ? cashAmountParsed : paymentMethod === "cash" ? paymentCharge : 0;
+  const cardCharge = splitMode ? cardAmountParsed : paymentMethod === "card" ? paymentCharge : 0;
+  const cashActive = splitMode ? cashEntered > 0 : paymentMethod === "cash";
+  const cardActive = splitMode ? cardAmountParsed > 0 : paymentMethod === "card";
   const splitCheck = splitMode
-    ? validateNewPayment(
+    ? validateSplitAllocation(
         { status: itemsLocked ? "partial" : "open", total: orderTotal, payments: activeCheck?.payments ?? [] },
-        { method: paymentMethod, amount: paymentAmount }
+        { cash: cashApplied, card: cardApplied }
       )
     : ({ ok: true } as const);
   const splitInvalid = !splitCheck.ok;
-  // Money entered beyond the balance and this payment's tip has to be handed back.
-  const splitChangeDue = Math.max(Math.round((splitExcess - paymentTip) * 100) / 100, 0);
   // Amounts stay in MXN; for USD the customer is shown this payment converted at the current rate.
-  const payingUsd = paymentMethod === "cash" && currency === "USD";
+  const payingUsd = cashActive && currency === "USD";
   const totalInCurrency = useMemo(
-    () => (payingUsd && rate ? Math.round((paymentCharge / rate.rate) * 100) / 100 : paymentCharge),
-    [payingUsd, rate, paymentCharge]
+    () => (payingUsd && rate ? Math.round((cashCharge / rate.rate) * 100) / 100 : cashCharge),
+    [payingUsd, rate, cashCharge]
   );
   const received = useMemo(() => {
+    // In a split the cash field is the cash handed over, so there is no separate amount received.
+    if (splitMode) return 0;
     const num = parseFloat((amountReceived || "").replace(/[^0-9.]/g, ""));
     return isNaN(num) ? 0 : Math.round(num * 100) / 100;
-  }, [amountReceived]);
+  }, [amountReceived, splitMode]);
   const changeDue =
-    paymentMethod === "cash" && received > 0 ? Math.max(Math.round((received - totalInCurrency) * 100) / 100, 0) : 0;
-  const receivedShort = paymentMethod === "cash" && received > 0 && received < totalInCurrency;
+    cashActive && received > 0 ? Math.max(Math.round((received - totalInCurrency) * 100) / 100, 0) : 0;
+  const receivedShort = cashActive && received > 0 && received < totalInCurrency;
   const usdNeedsRate = payingUsd && !rate;
   const formatCurrencyAmount = (v: number) =>
     v.toLocaleString("en-US", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -810,7 +836,7 @@ export function CheckoutPage() {
     if (usdNeedsRate || receivedShort) return;
     if (splitMode && !online) return;
     if (splitMode && !splitCheck.ok) {
-      setPaymentMsg(t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired"));
+      setPaymentMsg(t(splitErrorKey(splitCheck.reason)));
       return;
     }
     // Cash and card go through recordPayment (single payment or one of several); transfer/other close the check as before.
@@ -876,7 +902,7 @@ export function CheckoutPage() {
    * Nothing is rolled back if a later payment fails: recorded payments stay on the check.
    */
   async function handleRecordPayment() {
-    if (!selectedTable || (paymentMethod !== "cash" && paymentMethod !== "card")) return;
+    if (!selectedTable || (!splitMode && paymentMethod !== "cash" && paymentMethod !== "card")) return;
     setSubmitting(true);
     setPaymentMsg(null);
     try {
@@ -893,28 +919,39 @@ export function CheckoutPage() {
             notes: orderNotes.trim(),
           });
       if (!currentCheckId) setCurrentCheckId(checkId);
-      const isCash = paymentMethod === "cash";
+      const hasCash = cashActive;
       paymentAttemptId.current ??= `pay-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const payment: OrderPayment = {
-        id: paymentAttemptId.current,
-        method: paymentMethod,
-        amount: paymentAmount,
-        paidAt: new Date().toISOString(),
-        ...((user?.name || user?.email) && { cashier: user?.name || user?.email }),
-        ...(isCash
-          ? {
-              currency: payingUsd ? ("USD" as Currency) : ("MXN" as Currency),
-              ...(rate?.rate !== undefined && { exchangeRate: rate.rate }),
-              amountTendered: received > 0 ? received : totalInCurrency,
-              change: changeDue,
-            }
-          : cardPaymentFees(paymentCharge)),
-        ...(paymentTip > 0 && { tip: paymentTip }),
+      const paidAt = new Date().toISOString();
+      const cashier = user?.name || user?.email;
+      const cashPayment: OrderPayment = {
+        id: `${paymentAttemptId.current}-cash`,
+        method: "cash",
+        amount: splitMode ? cashApplied : paymentAmount,
+        paidAt,
+        ...(cashier && { cashier }),
+        currency: payingUsd ? ("USD" as Currency) : ("MXN" as Currency),
+        ...(rate?.rate !== undefined && { exchangeRate: rate.rate }),
+        amountTendered: received > 0 ? received : totalInCurrency,
+        change: changeDue,
+        ...((splitMode ? cashTip : paymentTip) > 0 && { tip: splitMode ? cashTip : paymentTip }),
       };
+      const cardPayment: OrderPayment = {
+        id: `${paymentAttemptId.current}-card`,
+        method: "card",
+        amount: splitMode ? cardApplied : paymentAmount,
+        paidAt,
+        ...(cashier && { cashier }),
+        ...cardPaymentFees(cardCharge),
+        ...((splitMode ? cardTip : paymentTip) > 0 && { tip: splitMode ? cardTip : paymentTip }),
+      };
+      // A split records its cash and card payments together, in one write.
+      const payments: OrderPayment[] = splitMode
+        ? [...(cashAmountParsed > 0 ? [cashPayment] : []), ...(cardAmountParsed > 0 ? [cardPayment] : [])]
+        : [paymentMethod === "cash" ? cashPayment : cardPayment];
       let status: "partial" | "paid";
       try {
         status = (
-          await recordPayment(checkId, payment, {
+          await recordPayment(checkId, payments, {
             expectedPaid: paidSoFar,
             existing: activeCheck?.payments ?? [],
             // In split mode the tip travels on each payment; otherwise it is part of the check total.
@@ -925,7 +962,7 @@ export function CheckoutPage() {
       } catch (err) {
         // A lost response may still have written the payment: look for its id before reporting a failure.
         const fresh = await getOrder(checkId).catch(() => null);
-        const stored = fresh?.payments?.find((p) => p.id === payment.id);
+        const stored = fresh?.payments?.find((p) => payments.some((n) => n.id === p.id));
         if (!fresh || !stored) {
           console.error("Failed to record payment:", err);
           setPaymentMsg(t("checkout.paymentConflict"));
@@ -944,19 +981,19 @@ export function CheckoutPage() {
         clearCart();
         await loadData();
         // Customer copy + restaurant copy. Failure doesn't undo the payment.
-        await printSaleReceipt(checkId, isCash);
+        await printSaleReceipt(checkId, hasCash);
       } else {
         // Balance remains: keep the check (and its table) open, show the new balance, no receipt yet.
         // The next payment chooses its own tip.
-        setSplitAmountInput("");
+        setCashAmountInput("");
+        setCardAmountInput("");
         setTipInput("");
         setTipPct(null);
         setCustomPctMode(false);
         setCustomPctInput("");
         setAmountReceived("");
-        setCardDeclined(false);
         await refreshChecks();
-        if (isCash) await openCashDrawer();
+        if (hasCash) await openCashDrawer();
       }
     } catch (err) {
       console.error("Failed to record payment:", err);
@@ -1013,7 +1050,6 @@ export function CheckoutPage() {
   /** Close the checkout dialog and clear pending transfer evidence. */
   function closeCheckout() {
     setShowCheckout(false);
-    setCardDeclined(false);
     setPaymentMsg(null);
     setProofFile(null);
     setProofMsg(null);
@@ -1282,6 +1318,8 @@ export function CheckoutPage() {
 
   return (
     <div className="page">
+      {!showCheckout && (
+      <>
       <div className="page-header flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1>{t("checkout.title")}</h1>
@@ -1529,21 +1567,34 @@ export function CheckoutPage() {
         </div>
       </div>
 
-      {/* Checkout confirmation dialog */}
-      <Dialog
-        open={showCheckout}
-        onOpenChange={(open) => {
-          if (!open) closeCheckout();
-          else setShowCheckout(true);
-        }}
-      >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("checkout.completeOrder")}</DialogTitle>
-          </DialogHeader>
-
-          <div className="grid gap-4 py-2">
-            <div className="rounded-lg bg-[var(--surface-muted)] p-3 text-sm">
+      </>
+      )}
+      {showCheckout && (
+        <div className="mx-auto w-full max-w-6xl [&_input:not([type=checkbox])]:border-[var(--outline-border)] [&_input:not([type=checkbox])]:bg-[var(--input-bg)] [&_select]:border-[var(--outline-border)] [&_select]:bg-[var(--input-bg)] [&_textarea]:border-[var(--outline-border)] [&_textarea]:bg-[var(--input-bg)]">
+          <div className="mb-4 flex items-center gap-3">
+            <Button variant="outline" size="sm" onClick={closeCheckout}>
+              <ArrowLeft data-icon="inline-start" />
+              {t("checkout.back")}
+            </Button>
+            <h1 className="m-0">{t("checkout.completeOrder")}</h1>
+          </div>
+          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+            <div className="grid gap-4">
+            <div className="rounded-xl border border-input bg-[var(--surface)] p-4 text-sm">
+            <div>
+              <p className="mb-1 text-xs font-medium">{t("checkout.itemsSold")}</p>
+              <div className="max-h-64 divide-y divide-[var(--border)] overflow-y-auto">
+                {cart.map((line) => (
+                  <div key={line.menuItemId} className="flex items-start justify-between gap-2 py-1.5">
+                    <span className="min-w-0 flex-1">
+                      <span className="text-[var(--text-muted)]">{line.quantity} ×</span> {line.name}
+                    </span>
+                    <span className="shrink-0">{formatMoney(line.unitPrice * line.quantity)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="mt-3 border-t border-[var(--border)] pt-3">
               <div className="flex justify-between text-[var(--text-muted)]">
                 <span>{t("checkout.subtotal")}</span>
                 <span>{formatMoney(subtotal)}</span>
@@ -1585,6 +1636,8 @@ export function CheckoutPage() {
                 </>
               )}
             </div>
+            </div>
+            <div className="rounded-xl border border-input bg-[var(--surface)] p-4 grid gap-4">
             <fieldset disabled={itemsLocked && !splitMode} className="m-0 grid min-w-0 gap-2 border-0 p-0">
               <Label>{splitMode ? t("checkout.paymentTip") : t("checkout.tip")}</Label>
               <div className="flex flex-wrap gap-2">
@@ -1679,7 +1732,20 @@ export function CheckoutPage() {
                 <p className="text-xs text-[var(--text-muted)]">{t("checkout.tipLockedAfterPayment")}</p>
               )}
             </fieldset>
-            <div className="grid gap-1.5 rounded-lg border border-input p-3">
+            <div className="grid gap-2">
+              <Label>{t("checkout.notes")}</Label>
+              <textarea
+                className="w-full min-h-[70px] rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y"
+                value={orderNotes}
+                onChange={(e) => setOrderNotes(e.target.value)}
+                placeholder={t("checkout.notesPlaceholder")}
+              />
+            </div>
+            </div>
+            </div>
+            <div className="grid gap-4">
+            <div className="rounded-xl border border-input bg-[var(--surface)] p-4 grid gap-4">
+            <div className="grid gap-1.5">
               <label className="flex items-center gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
@@ -1687,8 +1753,8 @@ export function CheckoutPage() {
                   disabled={itemsLocked || !online}
                   onChange={(e) => {
                     setSplitMode(e.target.checked);
-                    setSplitAmountInput("");
-                    setCardDeclined(false);
+                    setCashAmountInput("");
+                    setCardAmountInput("");
                     setPaymentMsg(null);
                     // Only cash and card can be combined.
                     if (e.target.checked && paymentMethod !== "cash" && paymentMethod !== "card") {
@@ -1703,41 +1769,41 @@ export function CheckoutPage() {
               </p>
             </div>
             {splitMode && (
-              <div className="grid gap-1.5">
-                <Label>{t("checkout.paymentAmount")}</Label>
-                <CurrencyInput
-                  value={splitAmountInput}
-                  onChange={(v) => {
-                    setSplitAmountInput(v);
-                    setPaymentMsg(null);
-                  }}
-                  step={50}
-                  placeholder={formatMoney(balance)}
-                />
-                {splitAmountInput && !splitCheck.ok && (
-                  <p role="status" className="text-xs text-destructive">
-                    {t(splitCheck.reason === "amountExceedsBalance" ? "checkout.amountExceedsBalance" : "checkout.amountRequired")}
-                  </p>
-                )}
-                {splitExcess > 0 && (
-                  <p role="status" className="text-xs text-amber-600">
-                    {splitChangeDue > 0
-                      ? t("checkout.amountOverBalanceChange", { balance: formatMoney(balance), change: formatMoney(splitChangeDue) })
-                      : t("checkout.amountOverBalanceTip", { balance: formatMoney(balance) })}
-                  </p>
-                )}
-                {paymentTip > 0 && (
-                  <div className="flex justify-between text-sm">
-                    <span className="text-[var(--text-muted)]">
-                      {t("checkout.paymentPlusTip", { amount: formatMoney(paymentAmount), tip: formatMoney(paymentTip) })}
-                    </span>
-                    <span className="font-semibold">
-                      {t("checkout.chargeThisPayment")}: {formatMoney(paymentCharge)}
-                    </span>
-                  </div>
+              <div className="grid gap-1.5 border-t border-[var(--border)] pt-3 text-sm">
+                <div className="flex justify-between text-[var(--text-muted)]">
+                  <span>{t("checkout.balanceRemaining")}</span>
+                  <span>{formatMoney(balance)}</span>
+                </div>
+                <div className="flex justify-between text-[var(--text-muted)]">
+                  <span>{t("checkout.paymentTip")}</span>
+                  <span>{formatMoney(paymentTip)}</span>
+                </div>
+                <div className="flex justify-between border-t border-[var(--border)] pt-1.5 font-semibold">
+                  <span>{t("checkout.balanceWithTip")}</span>
+                  <span>{formatMoney(balanceWithTip)}</span>
+                </div>
+                <div className="flex justify-between text-[var(--text-muted)]">
+                  <span>{t("checkout.splitAllocated")}</span>
+                  <span>{formatMoney(splitAllocated)}</span>
+                </div>
+                <div className="flex justify-between pl-4 text-xs text-[var(--text-muted)]">
+                  <span>{t("checkout.payCash")}</span>
+                  <span>{formatMoney(cashAmountParsed)}</span>
+                </div>
+                <div className="flex justify-between pl-4 text-xs text-[var(--text-muted)]">
+                  <span>{t("checkout.payCard")}</span>
+                  <span>{formatMoney(cardAmountParsed)}</span>
+                </div>
+                <div className="flex justify-between font-semibold">
+                  <span>{t("checkout.splitUnallocated")}</span>
+                  <span>{formatMoney(Math.max(Math.round((balanceWithTip - splitAllocated) * 100) / 100, 0))}</span>
+                </div>
+                {(cashAmountInput || cardAmountInput) && !splitCheck.ok && (
+                  <p role="status" className="text-xs text-destructive">{t(splitErrorKey(splitCheck.reason))}</p>
                 )}
               </div>
             )}
+            {!splitMode && (
             <div className="grid gap-2">
               <Label>{t("checkout.paymentMethod")}</Label>
               <select
@@ -1760,9 +1826,37 @@ export function CheckoutPage() {
                 {!splitMode && <option value="other">{t("checkout.payOther")}</option>}
               </select>
             </div>
+            )}
 
-            {paymentMethod === "cash" && (
-              <div className="grid gap-3 rounded-lg border border-input bg-[var(--surface-muted)] p-3">
+            </div>
+            <div className={splitMode ? "grid items-start gap-4 md:grid-cols-2" : "grid gap-4"}>
+            {(splitMode || paymentMethod === "cash") && (
+              <div className="grid gap-3 rounded-xl border border-input bg-[var(--surface)] p-4">
+                {splitMode && (
+                  <div className="grid gap-1.5">
+                    <Label className="mb-0 font-semibold">{t("checkout.payCash")} ({currency})</Label>
+                    <CurrencyInput
+                      value={cashAmountInput}
+                      onChange={(v) => {
+                        setCashAmountInput(v);
+                        setPaymentMsg(null);
+                      }}
+                      step={50}
+                      placeholder={t("checkout.splitCashAmount")}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        const mxn = Math.max(Math.round((balanceWithTip - cardAmountParsed) * 100) / 100, 0);
+                        setCashAmountInput(String(currency === "USD" && rate ? Math.round((mxn / rate.rate) * 100) / 100 : mxn));
+                      }}
+                    >
+                      {t("checkout.splitUseRemaining")}
+                    </Button>
+                  </div>
+                )}
                 <div className="grid gap-1.5">
                   <Label>{t("checkout.currency")}</Label>
                   <select
@@ -1771,6 +1865,8 @@ export function CheckoutPage() {
                     onChange={(e) => {
                       setCurrency(e.target.value as Currency);
                       setAmountReceived("");
+                      // The cash amount is typed in this currency, so a stale value would change meaning.
+                      setCashAmountInput("");
                     }}
                   >
                     <option value="MXN">{t("checkout.currencyMXN")}</option>
@@ -1793,14 +1889,21 @@ export function CheckoutPage() {
                     {t("checkout.exchangeRateNeeded")}
                   </p>
                 )}
-                {!usdNeedsRate && (
+                {!usdNeedsRate && cashActive && (
                   <>
                     {payingUsd && (
-                      <div className="flex justify-between text-sm font-semibold">
-                        <span>{t("checkout.totalInCurrency", { currency })}</span>
-                        <span>{formatCurrencyAmount(totalInCurrency)}</span>
-                      </div>
+                      <>
+                        <div className="flex justify-between text-sm font-semibold">
+                          <span>{t("checkout.totalInCurrency", { currency })}</span>
+                          <span>{formatCurrencyAmount(totalInCurrency)}</span>
+                        </div>
+                        <div className="flex justify-between text-sm font-semibold">
+                          <span>{t("checkout.totalInCurrency", { currency: "MXN" })}</span>
+                          <span>{formatMoney(cashCharge)}</span>
+                        </div>
+                      </>
                     )}
+                    {!splitMode && (
                     <div className="grid gap-1.5">
                       <Label>{t("checkout.amountReceived")}</Label>
                       <CurrencyInput
@@ -1810,6 +1913,7 @@ export function CheckoutPage() {
                         placeholder={formatCurrencyAmount(totalInCurrency)}
                       />
                     </div>
+                    )}
                     {receivedShort ? (
                       <p role="status" className="text-xs text-destructive">
                         {t("checkout.amountShort")}
@@ -1827,33 +1931,42 @@ export function CheckoutPage() {
               </div>
             )}
 
-            {paymentMethod === "card" && (
-              <div className="grid gap-2 rounded-lg border border-input bg-[var(--surface-muted)] p-3">
+            {(splitMode || paymentMethod === "card") && (
+              <div className="grid gap-2 rounded-xl border border-input bg-[var(--surface)] p-4">
                 <div className="flex items-center gap-2">
-                  <Label className="mb-0">{t("checkout.cardPaymentTitle")}</Label>
+                  <Label className="mb-0 font-semibold">{splitMode ? t("checkout.payCard") : t("checkout.cardPaymentTitle")}</Label>
                 </div>
-                <p className="text-xs text-[var(--text-muted)]">
-                  {t("checkout.cardPaymentInstructions", { amount: formatMoney(paymentCharge) })}
-                </p>
                 {splitMode && (
-                  <>
-                    <Button type="button" variant="outline" size="sm" onClick={() => {
-                      // Nothing is recorded for a declined card; the next attempt is a new payment.
-                      paymentAttemptId.current = null;
-                      setCardDeclined(true);
-                    }}>
-                      {t("checkout.cardDeclined")}
+                  <div className="grid gap-1.5">
+                    <CurrencyInput
+                      value={cardAmountInput}
+                      onChange={(v) => {
+                        setCardAmountInput(v);
+                        setPaymentMsg(null);
+                      }}
+                      step={50}
+                      placeholder={t("checkout.splitCardAmount")}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setCardAmountInput(String(Math.max(Math.round((balanceWithTip - cashAmountParsed) * 100) / 100, 0)))}
+                    >
+                      {t("checkout.splitUseRemaining")}
                     </Button>
-                    {cardDeclined && (
-                      <p role="status" className="text-xs text-destructive">{t("checkout.cardDeclinedHint")}</p>
-                    )}
-                  </>
+                  </div>
+                )}
+                {(!splitMode || cardActive) && (
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {t("checkout.cardPaymentInstructions", { amount: formatMoney(cardCharge) })}
+                  </p>
                 )}
               </div>
             )}
 
             {paymentMethod === "transfer" && (
-              <div className="grid gap-2 rounded-lg border border-input bg-[var(--surface-muted)] p-3">
+              <div className="grid gap-2 rounded-xl border border-input bg-[var(--surface)] p-4">
                 <div className="flex items-center gap-2">
                   <Landmark size={16} className="text-primary" />
                   <Label className="mb-0">{t("checkout.transferTitle")}</Label>
@@ -1995,19 +2108,10 @@ export function CheckoutPage() {
                 <p className="text-xs text-[var(--text-muted)]">{t("checkout.pasteProofHint")}</p>
               </div>
             )}
-
-            <div className="grid gap-2">
-              <Label>{t("checkout.notes")}</Label>
-              <textarea
-                className="w-full min-h-[70px] rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-y"
-                value={orderNotes}
-                onChange={(e) => setOrderNotes(e.target.value)}
-                placeholder={t("checkout.notesPlaceholder")}
-              />
+            </div>
             </div>
           </div>
-
-          <DialogFooter>
+          <div className="sticky bottom-3 mt-4 flex flex-wrap items-center justify-end gap-2 rounded-xl border border-input bg-[var(--surface)] p-3 shadow-sm">
             <>
                 {paymentMsg && (
                   <p role="status" className="mr-auto text-xs text-destructive">{paymentMsg}</p>
@@ -2025,12 +2129,12 @@ export function CheckoutPage() {
                   onClick={() => handleSubmitOrder()}
                   disabled={submitting || usdNeedsRate || receivedShort || splitInvalid || (splitMode && !online)}
                 >
-                  {submitting ? t("checkout.saving") : paymentMethod === "card" ? t("checkout.recordCardPayment") : t("checkout.recordPayment")}
+                  {submitting ? t("checkout.saving") : !splitMode && paymentMethod === "card" ? t("checkout.recordCardPayment") : t("checkout.recordPayment")}
                 </Button>
               </>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+      )}
 
       {/* Exchange rate dialog */}
       <Dialog open={showRate} onOpenChange={setShowRate}>

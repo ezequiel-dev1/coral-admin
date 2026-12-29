@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Order, OrderPayment } from "./dynamodb";
-import { amountPaid, balanceDue, cardPaymentFees, isFullyPaid, paymentCharge, paymentsOf, validateNewPayment } from "./orderPayments";
+import { amountPaid, balanceDue, cardPaymentFees, isFullyPaid, paymentCharge, paymentsOf, validateNewPayment, validateSplitAllocation } from "./orderPayments";
 const base = {
   createdAt: "2026-01-01T10:00:00.000Z",
   total: 500,
@@ -83,5 +83,22 @@ describe("card fees", () => {
     expect(a).toBe(0.26);
     expect(Math.round((a + b) * 100) / 100).toBe(0.52);
     expect(cardPaymentFees(20.4).processingFee).toBe(0.51);
+  });
+});
+
+describe("validateSplitAllocation", () => {
+  const o = { status: "open" as const, total: 200 };
+  it("accepts cash + card up to the balance", () => {
+    expect(validateSplitAllocation(o, { cash: 120, card: 80 })).toEqual({ ok: true });
+    expect(validateSplitAllocation(o, { cash: 0, card: 50 })).toEqual({ ok: true });
+    expect(validateSplitAllocation(o, { cash: 50, card: 0 })).toEqual({ ok: true });
+  });
+  it("rejects nothing allocated, negative or non-numeric amounts", () => {
+    expect(validateSplitAllocation(o, { cash: 0, card: 0 })).toEqual({ ok: false, reason: "amountRequired" });
+    expect(validateSplitAllocation(o, { cash: -10, card: 50 })).toEqual({ ok: false, reason: "amountRequired" });
+    expect(validateSplitAllocation(o, { cash: NaN, card: 50 })).toEqual({ ok: false, reason: "amountRequired" });
+  });
+  it("rejects a total above the balance", () => {
+    expect(validateSplitAllocation(o, { cash: 120, card: 80.01 })).toEqual({ ok: false, reason: "amountExceedsBalance" });
   });
 });

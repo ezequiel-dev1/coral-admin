@@ -78,3 +78,19 @@ export function cardPaymentFees(amount: number): { processingFee: number; netAmo
   const processingFee = round2(amount * CARD_FEE_RATE);
   return { processingFee, netAmount: round2(amount - processingFee) };
 }
+
+/**
+ * Check a cash + card allocation recorded together. Each amount must be a finite number >= 0, at least one
+ * must be above zero, and together they cannot exceed the balance.
+ */
+export function validateSplitAllocation(
+  order: PaymentFields,
+  amounts: { cash: number; card: number },
+): PaymentValidation {
+  const { cash, card } = amounts;
+  if (![cash, card].every((n) => Number.isFinite(n) && n >= 0)) return { ok: false, reason: "amountRequired" };
+  const sum = round2(cash + card);
+  if (sum <= BALANCE_TOLERANCE) return { ok: false, reason: "amountRequired" };
+  if (sum > balanceDue(order) + BALANCE_TOLERANCE) return { ok: false, reason: "amountExceedsBalance" };
+  return { ok: true };
+}

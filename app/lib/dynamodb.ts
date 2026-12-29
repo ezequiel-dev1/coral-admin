@@ -1398,7 +1398,8 @@ export async function closeCheckPaid(
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 /**
- * Record one split payment (cash or card) against an order. One conditional update:
+ * Record one or more split payments (cash and/or card) against an order in one conditional update, so a
+ * cash + card checkout is stored atomically:
  * - `expectedPaid` must equal the order's current `amountPaid` (optimistic concurrency: two devices cannot both
  *   take the last of the balance, and a duplicate write of the same payment is rejected);
  * - the first payment writes the order's base `tip` and `total`;
@@ -1411,15 +1412,19 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
  */
 export async function recordPayment(
   orderId: string,
-  payment: OrderPayment,
+  payments: OrderPayment | OrderPayment[],
   opts: { expectedPaid: number; existing: OrderPayment[]; tip: number; total: number }
 ): Promise<{ status: "partial" | "paid"; amountPaid: number; paidAt: string }> {
   const docClient = await getClient();
-  const paymentTip = round2(payment.tip ?? 0);
-  const newPaid = round2(opts.expectedPaid + payment.amount + paymentTip);
-  // `opts.total` excludes this payment's tip, so the tip does not count toward paying off the check.
-  const isFinal = opts.expectedPaid + payment.amount >= opts.total - 0.005;
-  const all = [...opts.existing, payment];
+  const batch = Array.isArray(payments) ? payments : [payments];
+  if (batch.length === 0) throw new Error("recordPayment needs at least one payment");
+  const payment = batch[batch.length - 1];
+  const batchAmount = round2(batch.reduce((s, p) => s + p.amount, 0));
+  const paymentTip = round2(batch.reduce((s, p) => s + (p.tip ?? 0), 0));
+  const newPaid = round2(opts.expectedPaid + batchAmount + paymentTip);
+  // `opts.total` excludes the payments' tips, so tips do not count toward paying off the check.
+  const isFinal = opts.expectedPaid + batchAmount >= opts.total - 0.005;
+  const all = [...opts.existing, ...batch];
   const names: Record<string, string> = { "#s": "status", "#pay": "payments" };
   const values: Record<string, unknown> = {
     ":open": "open" as OrderStatus,
@@ -1429,7 +1434,7 @@ export async function recordPayment(
     ":expectedPaid": opts.expectedPaid,
     ":newPaid": newPaid,
     ":empty": [],
-    ":new": [payment],
+    ":new": batch,
   };
   let update =
     "SET #s = :next, #pay = list_append(if_not_exists(#pay, :empty), :new), amountPaid = :newPaid";
