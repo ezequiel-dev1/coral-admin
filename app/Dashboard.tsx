@@ -129,7 +129,6 @@ export function Dashboard() {
   const [printAlerts, setPrintAlerts] = useState<{ alerts: PrintAlert[]; at: number }>({ alerts: [], at: 0 });
   const [seenPrintAlerts, setSeenPrintAlerts] = useState<Set<string>>(new Set());
   const knownUberOrderIds = useRef<Set<string> | null>(null);
-  const knownSelfCheckoutPaidIds = useRef<Set<string> | null>(null);
   const audioContext = useRef<AudioContext | null>(null);
 
   function playUberAlert() {
@@ -200,13 +199,6 @@ export function Dashboard() {
           }
         }
         knownUberOrderIds.current = ids;
-        const paid = all.filter((order: Order) => order.status === "paid" && Boolean(order.selfCheckoutToken));
-        const paidIds = new Set(paid.map((order) => order.id));
-        if (knownSelfCheckoutPaidIds.current) {
-          const freshPaid = paid.filter((order) => !knownSelfCheckoutPaidIds.current!.has(order.id));
-          if (active && freshPaid.length) setUberNotifications((previous) => [...freshPaid.map((order) => ({ id: order.id, title: order.saleCode || order.id, at: new Date(order.paidAt || order.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), read: false, kind: "paid" as const })), ...previous].slice(0, 8));
-        }
-        knownSelfCheckoutPaidIds.current = paidIds;
       } catch (error) { console.error("Failed to check Uber orders:", error); }
     }
     checkUberOrders();

@@ -61,8 +61,6 @@ locals {
     "POST /api/admin/v1/print-queue/{jobId}/retry"     = true
     "POST /api/admin/v1/print-queue/{jobId}/cancel"    = true
     "POST /api/admin/v1/print-queue/{jobId}/resolve"   = true
-    "GET /api/self-checkout"                           = false
-    "POST /api/self-checkout"                          = false
   }
 }
 

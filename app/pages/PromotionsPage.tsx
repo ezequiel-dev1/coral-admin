@@ -9,7 +9,7 @@ import { DateRangePicker } from "@/components/ui/date-range-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Ban, Check, Eye, Plus, RotateCcw, X } from "lucide-react";
+import { Ban, Check, Eye, Pencil, Plus, RotateCcw, X } from "lucide-react";
 import {
   createPromotion,
   fetchMenuCategories,
@@ -36,6 +36,15 @@ const STATUS_VARIANT: Record<PromotionStatus, "default" | "secondary" | "outline
   awaiting_approval: "secondary",
   denied: "destructive",
 };
+/** An approved promotion outside its dates shows as Not started / Expired instead of Active. */
+type DisplayStatus = PromotionStatus | "not_started" | "expired";
+function displayStatus(p: Pick<Promotion, "status" | "validFrom" | "validTo">): DisplayStatus {
+  if (p.status !== "active") return p.status;
+  const now = localDateString();
+  return now < p.validFrom ? "not_started" : now > p.validTo ? "expired" : "active";
+}
+const DISPLAY_KEY: Record<DisplayStatus, string> = { ...STATUS_KEY, not_started: "promotions.statusNotStarted", expired: "promotions.statusExpired" };
+const DISPLAY_VARIANT: Record<DisplayStatus, "default" | "secondary" | "outline" | "destructive"> = { ...STATUS_VARIANT, not_started: "secondary", expired: "outline" };
 const selectClass =
   "h-8 w-full rounded-lg border border-input bg-transparent px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&>option]:bg-background [&>option]:text-foreground";
 type PromotionForm = {
@@ -79,6 +88,8 @@ export function PromotionsPage() {
   const [pendingDecision, setPendingDecision] = useState<"approve" | "reject" | null>(null);
   const [decisionNotes, setDecisionNotes] = useState("");
   const [deciding, setDeciding] = useState(false);
+  /** Dates being edited in the detail dialog, or null when not editing. */
+  const [editingDates, setEditingDates] = useState<{ from: string; to: string } | null>(null);
   const [form, setForm] = useState<PromotionForm>(emptyForm());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -156,11 +167,28 @@ export function PromotionsPage() {
   /** Administrators (and Overlord) see the decision buttons. Nobody but Overlord can decide on their own promotion. */
   const canSeeDecision = isAdmin || isOverlord;
   const isOwn = (p: Promotion) => p.createdBy === actor;
+  /** Dates can change only while the promotion awaits approval, and only by the user who created it. */
+  const canEditDates = (p: Promotion) => p.status === "awaiting_approval" && isOwn(p);
+  const saveDates = async (p: Promotion) => {
+    if (!editingDates || !canEditDates(p) || editingDates.to < editingDates.from || deciding) return;
+    setDeciding(true);
+    const { id, ...rest } = p;
+    try {
+      await updatePromotion(id, { ...rest, validFrom: editingDates.from, validTo: editingDates.to, updatedBy: actor });
+      setEditingDates(null);
+      await load();
+    } catch (err) {
+      console.error("Failed to update promotion dates:", err);
+    } finally {
+      setDeciding(false);
+    }
+  };
   const canDecide = (p: Promotion) => canSeeDecision && (isOverlord || !isOwn(p));
   const closeView = () => {
     setViewingId(null);
     setPendingDecision(null);
     setDecisionNotes("");
+    setEditingDates(null);
   };
   const confirmDecision = async (p: Promotion) => {
     if (!pendingDecision || deciding) return;
@@ -192,8 +220,8 @@ export function PromotionsPage() {
         id: "status",
         header: t("promotions.status"),
         size: 170,
-        accessorFn: (p) => t(STATUS_KEY[p.status]),
-        cell: ({ row }) => <Badge variant={STATUS_VARIANT[row.original.status]}>{t(STATUS_KEY[row.original.status])}</Badge>,
+        accessorFn: (p) => t(DISPLAY_KEY[displayStatus(p)]),
+        cell: ({ row }) => <Badge variant={DISPLAY_VARIANT[displayStatus(row.original)]}>{t(DISPLAY_KEY[displayStatus(row.original)])}</Badge>,
       },
       {
         id: "inEffect",
@@ -317,12 +345,14 @@ export function PromotionsPage() {
               </DialogHeader>
               <dl className="m-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                 {[
-                  [t("promotions.status"), <Badge key="s" variant={STATUS_VARIANT[viewing.status]}>{t(STATUS_KEY[viewing.status])}</Badge>],
+                  [t("promotions.status"), <Badge key="s" variant={DISPLAY_VARIANT[displayStatus(viewing)]}>{t(DISPLAY_KEY[displayStatus(viewing)])}</Badge>],
                   [t("promotions.inEffect"), isPromotionInEffect(viewing) ? t("promotions.yes") : t("promotions.no")],
                   [t("promotions.type"), typeLabel(viewing.type)],
                   [t("promotions.category"), categories.find((c) => c.id === viewing.categoryId)?.name ?? "-"],
                   [t("promotions.dish"), dishes.find((d) => d.id === viewing.dishId)?.name ?? "-"],
-                  [t("promotions.validity"), viewing.validFrom === viewing.validTo ? viewing.validFrom : `${viewing.validFrom} – ${viewing.validTo}`],
+                  [t("promotions.validity"), editingDates && canEditDates(viewing) ? (
+                    <DateRangePicker key="dates" id="promotion-edit-dates" lang={lang} from={editingDates.from} to={editingDates.to} onChange={setEditingDates} />
+                  ) : viewing.validFrom === viewing.validTo ? viewing.validFrom : `${viewing.validFrom} – ${viewing.validTo}`],
                   [t("promotions.createdBy"), viewing.createdBy || "-"],
                   [t("promotions.updatedBy"), viewing.updatedBy || "-"],
                   [t("promotions.approvedBy"), viewing.approvedBy || "-"],
@@ -351,6 +381,17 @@ export function PromotionsPage() {
                 </div>
               )}
               <DialogFooter>
+                {canEditDates(viewing) && pendingDecision === null && (editingDates ? (
+                  <>
+                    <Button variant="outline" disabled={deciding} onClick={() => setEditingDates(null)}>{t("promotions.cancel")}</Button>
+                    <Button disabled={deciding || editingDates.from === "" || editingDates.to < editingDates.from} onClick={() => saveDates(viewing)}>{t("promotions.save")}</Button>
+                  </>
+                ) : (
+                  <Button variant="outline" onClick={() => setEditingDates({ from: viewing.validFrom, to: viewing.validTo })}>
+                    <Pencil />
+                    {t("promotions.editDates")}
+                  </Button>
+                ))}
                 {pendingDecision !== null && viewing.status === "awaiting_approval" && (
                   <>
                     <Button variant="outline" disabled={deciding} onClick={() => { setPendingDecision(null); setDecisionNotes(""); }}>

@@ -41,11 +41,15 @@ import {
 } from "lucide-react";
 import {
   fetchMenuItems,
+  fetchPromotions,
+  isPromotionInEffect,
+  type Promotion,
   fetchMenuIngredients,
   fetchOrders,
   getUberEatsEnabled,
   claimOrderTicketPrint,
   isMenuItemAvailable,
+  type AppliedPromotion,
   type MenuIngredient,
   type MenuItem,
   type ModifierGroup,
@@ -69,6 +73,7 @@ import {
   cancelOrder,
   changePaidOrderPaymentMethod,
   computeTotals,
+  promotionBreakdown,
   getModifierGroups,
   lineSignature,
   modifiersTotal,
@@ -154,6 +159,7 @@ export function OrdersPage() {
   const server = user?.name || user?.email || "";
 
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+  const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [ingredients, setIngredients] = useState<MenuIngredient[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -182,11 +188,13 @@ export function OrdersPage() {
 
   const load = useCallback(async () => {
     try {
-      const [items, ingredients, ords] = await Promise.all([
+      const [items, ingredients, ords, promos] = await Promise.all([
         fetchMenuItems(),
         fetchMenuIngredients(),
         fetchOrders(),
+        fetchPromotions().catch((err) => { console.error("Failed to load promotions:", err); return [] as Promotion[]; }),
       ]);
+      setPromotions(promos);
       setMenuItems(items.map((i) => ({ ...i, available: isMenuItemAvailable(i, ingredients) })));
       setIngredients(ingredients);
       // Only today's orders (local time) are shown on this page.
@@ -512,6 +520,7 @@ export function OrdersPage() {
         isNew={editingIsNew}
         itemsOnly={editingItemsOnly}
         menuItems={menuItems}
+        promotions={promotions}
         ingredients={ingredients}
         occupiedLabels={occupiedLabels}
         t={t}
@@ -803,6 +812,7 @@ export function OrdersPage() {
       {showSelectedSplit && selectedOrder && (
         <SplitDialog
           items={selectedOrder.items}
+          promotions={selectedOrder.promotions ?? []}
           t={t}
           onClose={() => setShowSelectedSplit(false)}
           onConfirm={splitSelectedOrder}
@@ -1026,6 +1036,17 @@ function OrderDetailsPanel({
         ))}
       </div>
       {order.notes && <p className="order-details-notes">{t("orders.orderNotes")}: {order.notes}</p>}
+      {(order.discount ?? 0) > 0 && (
+        <div className="grid gap-1 text-sm">
+          <div className="flex justify-between"><span>{t("orders.subtotal")}</span><span>{formatMoney(order.subtotal)}</span></div>
+          {promotionBreakdown(order.items, order.promotions).map((p) => (
+            <div key={p.promotionId} className="flex justify-between text-[#E48664]"><span>{p.name} ×{p.freeUnits}</span><span>−{formatMoney(p.amount)}</span></div>
+          ))}
+          {round2((order.discount ?? 0) - (order.promotionDiscount ?? 0)) > 0 && (
+            <div className="flex justify-between"><span>{t("orders.discount")}</span><span>−{formatMoney(round2((order.discount ?? 0) - (order.promotionDiscount ?? 0)))}</span></div>
+          )}
+        </div>
+      )}
       <div className="order-details-total"><span>{t("orders.total")}</span><b>{formatMoney(order.total)}</b></div>
       {canEdit && onEdit && (
         <Button variant="outline" onClick={onEdit} disabled={busy} className="w-full">
@@ -1138,6 +1159,7 @@ function UberOrdersBoard({ orders, loading, busy, onOpen, onTransition }: UberOr
   );
 }
 
+const PROMOTIONS_TAB = "__promotions__";
 type ReasonDialog = { kind: "void"; lineId: string } | { kind: "cancel" } | null;
 
 function OrderEditor({
@@ -1145,6 +1167,7 @@ function OrderEditor({
   isNew,
   itemsOnly,
   menuItems,
+  promotions,
   ingredients,
   occupiedLabels,
   t,
@@ -1155,6 +1178,7 @@ function OrderEditor({
   isNew: boolean;
   itemsOnly: boolean;
   menuItems: MenuItem[];
+  promotions: Promotion[];
   ingredients: MenuIngredient[];
   occupiedLabels: Set<string>;
   t: T;
@@ -1194,7 +1218,16 @@ function OrderEditor({
   const seats = serviceType === "dine-in" ? seatCountFor(draft.tableLabel) : 0;
 
   // Real-time totals for whatever is currently in the draft.
-  const totals = useMemo(() => computeTotals(draft.items, adjustmentsOf(draft)), [draft]);
+  // Open orders use the promotions in effect now; closed ones keep the promotions saved with them.
+  const activePromotions = useMemo<AppliedPromotion[]>(
+    () => promotions.filter((p) => isPromotionInEffect(p)).map((p) => ({ promotionId: p.id, name: p.name, dishId: p.dishId, type: p.type })),
+    [promotions],
+  );
+  const orderPromotions = readOnly ? draft.promotions ?? [] : activePromotions;
+  const totals = useMemo(() => computeTotals(draft.items, { ...adjustmentsOf(draft), promotions: orderPromotions }), [draft, orderPromotions]);
+  const appliedPromotions = useMemo(() => promotionBreakdown(draft.items, orderPromotions), [draft.items, orderPromotions]);
+  const promotionDishIds = useMemo(() => new Set(activePromotions.map((p) => p.dishId)), [activePromotions]);
+  const promotionItems = useMemo(() => menuItems.filter((i) => i.available && promotionDishIds.has(i.id)), [menuItems, promotionDishIds]);
   // Visual aid while picking: quantity of each menu item already on the order (all its lines together).
   const qtyByMenuItem = useMemo(() => {
     const map = new Map<string, number>();
@@ -1212,12 +1245,12 @@ function OrderEditor({
   }, [available]);
   const filteredItems = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return available.filter(
+    return (category === PROMOTIONS_TAB ? promotionItems : available).filter(
       (i) =>
-        (category === "all" || i.category === category) &&
+        (category === "all" || category === PROMOTIONS_TAB || i.category === category) &&
         (!term || i.name.toLowerCase().includes(term) || (i.description ?? "").toLowerCase().includes(term))
     );
-  }, [available, category, search]);
+  }, [available, promotionItems, category, search]);
 
   useEffect(() => {
     if (!persisted) return;
@@ -1268,7 +1301,7 @@ function OrderEditor({
   // Adding from the menu should be a single tap. Required modifiers use their
   // configured first option; optional modifiers, notes, and seat can still be
   // adjusted from the line's edit action after it has been added.
-  function addMenuItem(item: MenuItem) {
+  function addMenuItem(item: MenuItem, quantity = 1) {
     const modifiers: OrderModifier[] = getModifierGroups(item).flatMap((group) =>
       group.required && group.options[0]
         ? [{
@@ -1287,7 +1320,7 @@ function OrderEditor({
       name: item.name,
       basePrice,
       unitPrice: round2(basePrice + modifiersTotal(modifiers)),
-      quantity: 1,
+      quantity,
       modifiers,
       instructions: "",
       seat: itemsOnly ? undefined : draft.seat,
@@ -1323,6 +1356,7 @@ function OrderEditor({
     const added = persisted && (lastSavedOrder.ticketPrintCount ?? 0) > 0 ? addedLines(lastSavedOrder.items, draft.items) : [];
     const toSave = withTotals({
       ...draft,
+      promotions: orderPromotions,
       ...(added.length ? { lastAdditions: { items: added, at: new Date().toISOString() } } : {}),
       ...patch,
     });
@@ -1550,7 +1584,7 @@ function OrderEditor({
   async function handleSplitConfirm(groups: OrderLineItem[][]) {
     setShowSplit(false);
     await run(async () => {
-      await splitOrder(draft, groups);
+      await splitOrder({ ...draft, promotions: orderPromotions }, groups);
       onChanged();
       onClose();
     });
@@ -1623,6 +1657,19 @@ function OrderEditor({
                     {cat === "all" ? t("orders.all") : cat}
                   </button>
                 ))}
+                {promotionItems.length > 0 && (
+                  <button
+                    onClick={() => setCategory(PROMOTIONS_TAB)}
+                    className={
+                      "rounded-full border px-3 py-1 text-sm transition-colors " +
+                      (category === PROMOTIONS_TAB
+                        ? "border-transparent bg-primary text-primary-foreground"
+                        : "border-input text-[var(--text-muted)] hover:bg-[var(--surface-muted)]")
+                    }
+                  >
+                    {t("orders.tabPromotions")}
+                  </button>
+                )}
               </div>
               {filteredItems.length === 0 ? (
                 <p className="text-sm text-[var(--text-muted)]">{t("orders.noMenuItems")}</p>
@@ -1634,7 +1681,7 @@ function OrderEditor({
                     <button
                       key={item.id}
                       // Dishes with custom selections (for example soda flavors) ask which one first.
-                      onClick={() => ((item.selectionOptions ?? []).length > 0 ? setItemDialog({ item }) : addMenuItem(item))}
+                      onClick={() => (category === PROMOTIONS_TAB ? addMenuItem(item, 2) : (item.selectionOptions ?? []).length > 0 ? setItemDialog({ item }) : addMenuItem(item))}
                       aria-label={qty > 0 ? `${item.name} (${qty})` : undefined}
                       className={`relative flex flex-col items-start gap-1 rounded-xl border bg-[var(--surface)] p-3 text-left transition-all hover:border-primary hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/50 ${
                         qty > 0 ? "border-[#3D4F9B] ring-2 ring-[#3D4F9B]/30" : "border-input"
@@ -1653,9 +1700,14 @@ function OrderEditor({
                       {item.category && (
                         <span className="text-xs text-[var(--text-muted)]">{item.category}</span>
                       )}
-                      <span className="mt-auto pt-1 text-sm font-semibold text-primary">
-                        {formatMoney(parsePrice(item.price))}
-                      </span>
+                      <div className="mt-auto flex w-full items-center justify-between gap-2 pt-1">
+                        <span className="text-sm font-semibold text-primary">
+                          {formatMoney(parsePrice(item.price))}
+                        </span>
+                        {promotionDishIds.has(item.id) && (
+                          <span title={t("orders.promotionApplied")} className="rounded-full bg-[#E48664] px-2 py-0.5 text-xs font-bold text-white">{t("orders.promotionBadge")}</span>
+                        )}
+                      </div>
                     </button>
                     );
                   })}
@@ -1912,8 +1964,13 @@ function OrderEditor({
 
           <dl className="grid gap-1 border-t border-input pt-2 text-sm">
             <div className="flex justify-between"><dt>{t("orders.subtotal")}</dt><dd>{formatMoney(totals.subtotal)}</dd></div>
-            {totals.discount > 0 && (
-              <div className="flex justify-between"><dt>{t("orders.discount")}</dt><dd>−{formatMoney(totals.discount)}</dd></div>
+            {appliedPromotions.map((p) => (
+              <div key={p.promotionId} className="flex justify-between text-[#E48664]">
+                <dt>{p.name} ×{p.freeUnits}</dt><dd>−{formatMoney(p.amount)}</dd>
+              </div>
+            ))}
+            {totals.discount - totals.promotionDiscount > 0 && (
+              <div className="flex justify-between"><dt>{t("orders.discount")}</dt><dd>−{formatMoney(round2(totals.discount - totals.promotionDiscount))}</dd></div>
             )}
             {totals.fee > 0 && (
               <div className="flex justify-between"><dt>{t("orders.fee")}</dt><dd>{formatMoney(totals.fee)}</dd></div>
@@ -2139,6 +2196,7 @@ function OrderEditor({
       {showSplit && (
         <SplitDialog
           items={draft.items}
+          promotions={orderPromotions}
           t={t}
           onClose={() => setShowSplit(false)}
           onConfirm={handleSplitConfirm}
@@ -2378,23 +2436,40 @@ function ItemDialog({
 
 function SplitDialog({
   items,
+  promotions,
   t,
   onClose,
   onConfirm,
 }: {
   items: OrderLineItem[];
+  promotions: AppliedPromotion[];
   t: T;
   onClose: () => void;
   onConfirm: (groups: OrderLineItem[][]) => void;
 }) {
+  // Each unit is one assignable row. Two units of a 2x1 dish form one row (a pair), so the free dish never ends up
+  // on a different check than the one it is paired with.
   const units = useMemo(() => {
-    const out: { uid: string; line: OrderLineItem }[] = [];
+    const promoDishes = new Set(promotions.filter((p) => p.type === "two_for_one").map((p) => p.dishId));
+    const out: { uid: string; parts: OrderLineItem[]; pair: boolean }[] = [];
+    const waiting = new Map<string, { uid: string; parts: OrderLineItem[]; pair: boolean }>();
     items.forEach((line) => {
-      for (let i = 0; i < line.quantity; i++) out.push({ uid: `${line.lineId}#${i}`, line });
+      for (let i = 0; i < line.quantity; i++) {
+        const uid = `${line.lineId}#${i}`;
+        const open = promoDishes.has(line.menuItemId) ? waiting.get(line.menuItemId) : undefined;
+        if (open) {
+          open.parts.push(line);
+          open.pair = true;
+          waiting.delete(line.menuItemId);
+        } else {
+          const unit = { uid, parts: [line], pair: false };
+          out.push(unit);
+          if (promoDishes.has(line.menuItemId)) waiting.set(line.menuItemId, unit);
+        }
+      }
     });
     return out;
-  }, [items]);
-
+  }, [items, promotions]);
   const [guestCount, setGuestCount] = useState(2);
   const [assignment, setAssignment] = useState<Record<string, number>>({});
 
@@ -2403,9 +2478,11 @@ function SplitDialog({
       const byLine = new Map<string, OrderLineItem>();
       for (const u of units) {
         if ((assignment[u.uid] ?? 0) !== g) continue;
-        const existing = byLine.get(u.line.lineId!);
-        if (existing) existing.quantity += 1;
-        else byLine.set(u.line.lineId!, { ...u.line, quantity: 1 });
+        for (const line of u.parts) {
+          const existing = byLine.get(line.lineId!);
+          if (existing) existing.quantity += 1;
+          else byLine.set(line.lineId!, { ...line, quantity: 1 });
+        }
       }
       return Array.from(byLine.values());
     });
@@ -2436,14 +2513,15 @@ function SplitDialog({
           {units.map((u) => (
             <li key={u.uid} className="flex items-center justify-between gap-2 text-sm">
               <span className="truncate">
-                {u.line.name}
-                {(u.line.modifiers ?? []).length > 0 && (
-                  <small className="text-[var(--text-muted)]"> ({u.line.modifiers!.map((m) => m.name).join(", ")})</small>
+                {u.pair && <b className="mr-1 rounded-full bg-[#E48664] px-2 py-0.5 text-xs text-white">2x1</b>}
+                {u.pair ? `2× ${u.parts[0].name}` : u.parts[0].name}
+                {(u.parts[0].modifiers ?? []).length > 0 && (
+                  <small className="text-[var(--text-muted)]"> ({u.parts[0].modifiers!.map((m) => m.name).join(", ")})</small>
                 )}
               </span>
               <select
                 className={selectClass}
-                aria-label={u.line.name}
+                aria-label={u.parts[0].name}
                 value={assignment[u.uid] ?? 0}
                 onChange={(e) => setAssignment((p) => ({ ...p, [u.uid]: Number(e.target.value) }))}
               >

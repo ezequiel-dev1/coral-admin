@@ -511,6 +511,8 @@ export type Promotion = {
   /** Notes the approving Administrator left with the decision. Required when denied. */
   decisionNotes?: string;
 };
+/** Snapshot of the promotion rule kept on an order, so its totals stay stable if the promotion is edited later. */
+export type AppliedPromotion = { promotionId: string; name: string; dishId: string; type: PromotionType };
 export type PromotionInput = Omit<Promotion, "id">;
 /** Today as YYYY-MM-DD in the browser's local time. */
 export const localDateString = (d: Date = new Date()) =>
@@ -855,8 +857,6 @@ export type Order = {
   stripeSessionId?: string;
   stripePaymentIntentId?: string | null;
   paidAt?: string;
-  /** Opaque capability used by a customer to open this check on their phone. */
-  selfCheckoutToken?: string;
   // When a table's check is split by item, each resulting sub-check shares the
   // table's label (so the floor plan stays occupied until all are paid) and
   // carries a human label like "Guest 1".
@@ -887,6 +887,10 @@ export type Order = {
   discount?: number;
   discountType?: "percent" | "amount";
   discountValue?: number;
+  /** Promotions in effect when the order was taken. Their discount is part of `discount` and recomputed from the lines. */
+  promotions?: AppliedPromotion[];
+  /** Part of `discount` that comes from promotions (e.g. 2x1). */
+  promotionDiscount?: number;
   /** Extra fee (packaging, service) in pesos, taxed, included in `total`. */
   fee?: number;
   feeLabel?: string;
@@ -1318,18 +1322,6 @@ export async function setOpenCheckTip(
   );
 }
 
-/** Attach (or rotate) the unguessable token used by the customer self-checkout QR. */
-export async function setSelfCheckoutToken(id: string, token: string): Promise<void> {
-  const docClient = await getClient();
-  await docClient.send(new UpdateCommand({
-    TableName: TABLES.orders,
-    Key: { id },
-    ConditionExpression: "attribute_exists(id) AND #s = :open",
-    UpdateExpression: "SET selfCheckoutToken = :token",
-    ExpressionAttributeNames: { "#s": "status" },
-    ExpressionAttributeValues: { ":open": "open" as OrderStatus, ":token": token },
-  }));
-}
 
 /**
  * Pay out (close) an open check. Sets the final tip/total/payment method and

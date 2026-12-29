@@ -5,6 +5,7 @@ import {
   getClient,
   getOrder,
   nextSaleCode,
+  type AppliedPromotion,
   type MenuItem,
   type ModifierGroup,
   type Order,
@@ -79,11 +80,33 @@ export type Adjustments = {
   discountType: "percent" | "amount";
   discountValue: number;
   fee: number;
+  /** Promotions to apply to the lines (2x1). */
+  promotions?: AppliedPromotion[];
 };
-
+export type PromotionLineDiscount = { promotionId: string; name: string; dishId: string; freeUnits: number; amount: number };
+/**
+ * 2x1: for every two units of the promoted dish on the order, one is free. The free units are the cheapest ones
+ * (units of the same dish can differ in price because of options).
+ */
+export function promotionBreakdown(items: OrderLineItem[], promotions: AppliedPromotion[] = []): PromotionLineDiscount[] {
+  const result: PromotionLineDiscount[] = [];
+  for (const promo of promotions) {
+    if (promo.type !== "two_for_one") continue;
+    const prices: number[] = [];
+    for (const l of items) if (l.menuItemId === promo.dishId) for (let i = 0; i < l.quantity; i++) prices.push(l.unitPrice);
+    const freeUnits = Math.floor(prices.length / 2);
+    if (!freeUnits) continue;
+    const amount = round2(prices.sort((a, b) => a - b).slice(0, freeUnits).reduce((s, p) => s + p, 0));
+    result.push({ promotionId: promo.promotionId, name: promo.name, dishId: promo.dishId, freeUnits, amount });
+  }
+  return result;
+}
 export type Totals = {
   subtotal: number;
+  /** Everything taken off the subtotal: promotions plus the manual discount. */
   discount: number;
+  /** The promotions part of `discount`. */
+  promotionDiscount: number;
   fee: number;
   tax: number;
   total: number;
@@ -97,16 +120,19 @@ export type Totals = {
  */
 export function computeTotals(items: OrderLineItem[], adj: Adjustments): Totals {
   const subtotal = round2(items.reduce((s, l) => s + l.unitPrice * l.quantity, 0));
+  const promotionDiscount = round2(Math.min(promotionBreakdown(items, adj.promotions).reduce((s, d) => s + d.amount, 0), subtotal));
+  const afterPromotions = subtotal - promotionDiscount;
   const rawDiscount =
     adj.discountType === "percent"
-      ? subtotal * (Math.min(Math.max(adj.discountValue, 0), 100) / 100)
+      ? afterPromotions * (Math.min(Math.max(adj.discountValue, 0), 100) / 100)
       : Math.max(adj.discountValue, 0);
-  const discount = round2(Math.min(rawDiscount, subtotal));
+  const manualDiscount = round2(Math.min(rawDiscount, afterPromotions));
+  const discount = round2(promotionDiscount + manualDiscount);
   const fee = round2(Math.max(adj.fee, 0));
   const taxable = subtotal - discount + fee;
   const tax = round2(taxable * TAX_RATE);
   const total = round2(taxable + tax);
-  return { subtotal, discount, fee, tax, total };
+  return { subtotal, discount, promotionDiscount, fee, tax, total };
 }
 
 export function adjustmentsOf(order: Order): Adjustments {
@@ -114,6 +140,7 @@ export function adjustmentsOf(order: Order): Adjustments {
     discountType: order.discountType ?? "amount",
     discountValue: order.discountValue ?? 0,
     fee: order.fee ?? 0,
+    promotions: order.promotions,
   };
 }
 
@@ -169,7 +196,7 @@ export function blankOrder(
 /** Rebuild an order's money fields from its lines + adjustments. */
 export function withTotals(order: Order): Order {
   const t = computeTotals(order.items, adjustmentsOf(order));
-  return { ...order, subtotal: t.subtotal, discount: t.discount, tax: t.tax, total: t.total, fee: t.fee };
+  return { ...order, subtotal: t.subtotal, discount: t.discount, promotionDiscount: t.promotionDiscount, tax: t.tax, total: t.total, fee: t.fee };
 }
 
 export async function setHeld(id: string, held: boolean): Promise<void> {

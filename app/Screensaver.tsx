@@ -56,7 +56,7 @@ export function Screensaver() {
   }, []);
 
   if (state === "hidden") return null;
-  // Read the saved UI language directly: some routes (checkout, self-checkout) render outside the LanguageProvider.
+  // Read the saved UI language directly: some routes (checkout) render outside the LanguageProvider.
   const hint = window.localStorage.getItem("lang")?.startsWith("es") ? "Toca para continuar" : "Tap to continue";
   return (
     <div

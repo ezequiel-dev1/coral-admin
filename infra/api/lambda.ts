@@ -46,8 +46,6 @@ const ROUTES: Record<string, () => Promise<RouteModule>> = {
   "POST /api/checkout/cancel": () =>
     import("../../app/api/checkout/cancel/route"),
   "POST /api/invitations": () => import("../../app/api/invitations/route"),
-  "GET /api/self-checkout": () => import("../../app/api/self-checkout/route"),
-  "POST /api/self-checkout": () => import("../../app/api/self-checkout/route"),
   "POST /api/webhook": () => import("../../app/api/webhook/route"),
   "POST /api/uber-eats/webhook": () => import("../../app/api/uber-eats/webhook/route"),
   // UAT helper; the route itself returns 404 when built for production.

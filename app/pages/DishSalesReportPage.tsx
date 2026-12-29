@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Download, Flame, Hash, Search, Soup, TrendingDown, Utensils, Wallet } from "lucide-react";
+import { BadgePercent, Download, Flame, Hash, Search, Soup, TrendingDown, Utensils, Wallet } from "lucide-react";
 import { fetchMenuItems, fetchOrders, type MenuItem, type Order } from "../lib/dynamodb";
 import { round2 } from "../lib/orderPayments";
+import { promotionBreakdown } from "../lib/orders";
 import { useTranslation } from "../i18n/LanguageProvider";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ReportRangePicker, dayLabel, defaultRange, rangeBounds, rangeDays, rangeFileLabel } from "./ReportRangePicker";
@@ -26,8 +27,8 @@ function csvCell(value: string | number | undefined): string {
   return `"${String(value ?? "").replace(/"/g, '""')}"`;
 }
 
-type Line = { order: Order; date: Date; menuItemId: string; name: string; category: string; quantity: number; revenue: number; service: Exclude<Service, "all"> };
-type Dish = { key: string; name: string; category: string; units: number; revenue: number; orders: Set<string> };
+type Line = { order: Order; date: Date; menuItemId: string; name: string; category: string; quantity: number; revenue: number; freeUnits: number; promoDiscount: number; service: Exclude<Service, "all"> };
+type Dish = { key: string; name: string; category: string; units: number; revenue: number; freeUnits: number; promoDiscount: number; orders: Set<string> };
 
 export function DishSalesReportPage() {
   const { t } = useTranslation();
@@ -69,11 +70,15 @@ export function DishSalesReportPage() {
       const date = dateOf(order);
       if (!isRecordedSale(order) || date < start || date >= end) continue;
       const serviceType = order.serviceType ?? "dine-in";
+      // 2x1 free units and their value per dish; counted once per order, on the dish's first line.
+      const promoByDish = new Map(promotionBreakdown(order.items ?? [], order.promotions).map((d) => [d.dishId, d]));
       for (const item of order.items ?? []) {
+        const promo = promoByDish.get(item.menuItemId);
+        promoByDish.delete(item.menuItemId);
         lines.push({
           order, date, menuItemId: item.menuItemId, name: item.name,
           category: categoryById.get(item.menuItemId) || "—",
-          quantity: item.quantity, revenue: item.unitPrice * item.quantity, service: serviceType,
+          quantity: item.quantity, revenue: item.unitPrice * item.quantity, freeUnits: promo?.freeUnits ?? 0, promoDiscount: promo?.amount ?? 0, service: serviceType,
         });
       }
     }
@@ -96,8 +101,8 @@ export function DishSalesReportPage() {
     const orderIds = new Set<string>();
     for (const line of lines) {
       const key = line.menuItemId || line.name;
-      const dish = dishMap.get(key) ?? { key, name: line.name, category: line.category, units: 0, revenue: 0, orders: new Set<string>() };
-      dish.units += line.quantity; dish.revenue += line.revenue; dish.orders.add(line.order.id);
+      const dish = dishMap.get(key) ?? { key, name: line.name, category: line.category, units: 0, revenue: 0, freeUnits: 0, promoDiscount: 0, orders: new Set<string>() };
+      dish.units += line.quantity; dish.revenue += line.revenue; dish.freeUnits += line.freeUnits; dish.promoDiscount += line.promoDiscount; dish.orders.add(line.order.id);
       dishMap.set(key, dish);
       const cat = catMap.get(line.category) ?? { name: line.category, units: 0, revenue: 0 };
       cat.units += line.quantity; cat.revenue += line.revenue;
@@ -109,6 +114,8 @@ export function DishSalesReportPage() {
     }
     const units = lines.reduce((sum, line) => sum + line.quantity, 0);
     const revenue = round2(lines.reduce((sum, line) => sum + line.revenue, 0));
+    const promoUnits = lines.reduce((sum, line) => sum + line.freeUnits, 0);
+    const promoDiscount = round2(lines.reduce((sum, line) => sum + line.promoDiscount, 0));
     const dishes = [...dishMap.values()];
     const ranked = [...dishes].sort((a, b) => value(b) - value(a));
     const top = ranked.slice(0, 10);
@@ -136,7 +143,7 @@ export function DishSalesReportPage() {
     const bestSeller = [...dishes].sort((a, b) => b.units - a.units)[0];
     const slowest = dishes.length > 1 ? [...dishes].sort((a, b) => a.units - b.units)[0] : undefined;
     return {
-      lines, units, revenue, dishes, top, ascending, slices, sliceTotal, days, bestSeller, slowest,
+      lines, units, revenue, promoUnits, promoDiscount, dishes, top, ascending, slices, sliceTotal, days, bestSeller, slowest,
       orderCount: orderIds.size,
       distinct: dishes.length,
       avgPrice: units ? revenue / units : 0,
@@ -173,8 +180,8 @@ export function DishSalesReportPage() {
   }).join(", ");
 
   function exportDishes() {
-    const headers = ["Dish", "Category", "Units sold", "Revenue", "Share of revenue %", "Orders", "Average price"];
-    const rows = tableRows.map((dish) => [dish.name, dish.category, dish.units, round2(dish.revenue), (dish.share * 100).toFixed(1), dish.orders.size, dish.units ? round2(dish.revenue / dish.units) : 0]);
+    const headers = ["Dish", "Category", "Units sold", "Revenue", "Share of revenue %", "Orders", "Average price", "Free units (2x1)", "Promotion discount"];
+    const rows = tableRows.map((dish) => [dish.name, dish.category, dish.units, round2(dish.revenue), (dish.share * 100).toFixed(1), dish.orders.size, dish.units ? round2(dish.revenue / dish.units) : 0, dish.freeUnits, round2(dish.promoDiscount)]);
     const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
     const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -293,8 +300,10 @@ export function DishSalesReportPage() {
           <th><button className="th-sort" onClick={() => toggleSort("revenue")}>{t("dishSales.revenue")}{arrow("revenue")}</button></th>
           <th><button className="th-sort" onClick={() => toggleSort("share")}>{t("dishSales.share")}{arrow("share")}</button></th>
           <th>{t("dishSales.averagePrice")}</th>
+          <th>{t("dishSales.freeUnits")}</th>
+          <th>{t("dishSales.promoDiscount")}</th>
         </tr></thead><tbody>
-          {tableRows.length ? tableRows.map((dish) => <tr key={dish.key}><td><strong>{dish.name}</strong></td><td>{dish.category}</td><td>{dish.units}</td><td>{money(dish.revenue)}</td><td>{pct(dish.share)}</td><td>{dish.units ? money2(dish.revenue / dish.units) : "—"}</td></tr>) : <tr><td colSpan={6} className="no-results">{t("dishSales.noData")}</td></tr>}
+          {tableRows.length ? tableRows.map((dish) => <tr key={dish.key}><td><strong>{dish.name}</strong></td><td>{dish.category}</td><td>{dish.units}</td><td>{money(dish.revenue)}</td><td>{pct(dish.share)}</td><td>{dish.units ? money2(dish.revenue / dish.units) : "—"}</td><td>{dish.freeUnits || "—"}</td><td>{dish.promoDiscount ? money(dish.promoDiscount) : "—"}</td></tr>) : <tr><td colSpan={8} className="no-results">{t("dishSales.noData")}</td></tr>}
         </tbody></table></div>
       </article>
     </>}

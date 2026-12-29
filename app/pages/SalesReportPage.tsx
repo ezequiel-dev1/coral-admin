@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CreditCard, Download, ReceiptText, TrendingUp } from "lucide-react";
+import { BadgePercent, CreditCard, Download, ReceiptText, TrendingUp } from "lucide-react";
 import { fetchOrders, type Order } from "../lib/dynamodb";
+import { promotionBreakdown } from "../lib/orders";
 import { paymentCharge, paymentsOf } from "../lib/orderPayments";
 import { useTranslation } from "../i18n/LanguageProvider";
 import { ReportRangePicker, dayLabel, defaultRange, rangeBounds, rangeDays, rangeFileLabel } from "./ReportRangePicker";
@@ -49,6 +50,15 @@ export function SalesReportPage() {
     const { start, end } = rangeBounds(range);
     const sales = orders.filter((order) => isRecordedSale(order) && dateOf(order) >= start && dateOf(order) < end);
     const gross = sales.reduce((sum, order) => sum + (order.total ?? 0), 0);
+    const promoByName = new Map<string, { freeUnits: number; amount: number }>();
+    for (const order of sales) for (const d of promotionBreakdown(order.items, order.promotions)) {
+      const cur = promoByName.get(d.name) ?? { freeUnits: 0, amount: 0 };
+      cur.freeUnits += d.freeUnits; cur.amount += d.amount;
+      promoByName.set(d.name, cur);
+    }
+    const promotions = [...promoByName.entries()].map(([name, v]) => ({ name, ...v })).sort((a, b) => b.amount - a.amount);
+    const promoDiscount = promotions.reduce((sum, p) => sum + p.amount, 0);
+    const promoUnits = promotions.reduce((sum, p) => sum + p.freeUnits, 0);
     const tips = sales.reduce((sum, order) => sum + (order.tip ?? 0), 0);
     const payment = sales.reduce<Record<string, number>>((result, order) => {
       // Each payment goes to its own method (a split order has more than one).
@@ -64,7 +74,7 @@ export function SalesReportPage() {
     }));
     const days = rangeDays(range).map(({ date, next }) => ({ date, amount: sales.filter((order) => dateOf(order) >= date && dateOf(order) < next).reduce((sum, order) => sum + order.total, 0) }));
     return {
-      sales, gross, tips, payment,
+      sales, gross, tips, payment, promotions, promoDiscount, promoUnits,
       average: sales.length ? gross / sales.length : 0,
       days,
       maxDay: Math.max(...days.map((day) => day.amount), 1),
@@ -73,11 +83,11 @@ export function SalesReportPage() {
   }, [orders, range]);
 
   function exportOrders() {
-    const headers = ["Date", "Order ID", "Server", "Table", "Service", "Payment method", "Subtotal", "Discount", "Fee", "Tax", "Tip", "Total", "Items"];
+    const headers = ["Date", "Order ID", "Server", "Table", "Service", "Payment method", "Subtotal", "Discount", "Promotion discount", "Fee", "Tax", "Tip", "Total", "Items"];
     const rows = report.sales.map((order) => [
       dateOf(order).toLocaleString("sv-SE"), order.saleCode ?? order.id, order.server, order.tableLabel,
       order.serviceType ?? "dine-in", order.paymentMethod, order.subtotal, order.discount ?? 0,
-      order.fee ?? 0, order.tax, order.tip, order.total,
+      order.promotionDiscount ?? 0, order.fee ?? 0, order.tax, order.tip, order.total,
       order.items.map((item) => `${item.quantity}× ${item.name}`).join("; "),
     ]);
     const csv = [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n");
@@ -122,6 +132,11 @@ export function SalesReportPage() {
           {report.items.length ? report.items.map((item) => <tr key={item.name}><td><strong>{item.name}</strong></td><td>{item.quantity}</td><td>{money(item.sales)}</td><td>{report.gross ? Math.round((item.sales / report.gross) * 100) : 0}%</td></tr>) : <tr><td colSpan={4} className="no-results">{t("reports.noSales")}</td></tr>}
         </tbody></table></div>
       </article>
+      {report.promotions.length > 0 && <article className="report-card report-items-card"><div className="card-head"><div><h2>{t("reports.promotionsTitle")}</h2><p>{t("reports.promotionsTableHint")}</p></div></div>
+        <div className="report-table-wrap"><table className="page-table"><thead><tr><th>{t("reports.promotion")}</th><th>{t("reports.freeUnits")}</th><th>{t("reports.discountGiven")}</th></tr></thead><tbody>
+          {report.promotions.map((p) => <tr key={p.name}><td><strong>{p.name}</strong></td><td>{p.freeUnits}</td><td>{money(p.amount)}</td></tr>)}
+        </tbody></table></div>
+      </article>}
     </>}
   </section>;
 }
